@@ -3,9 +3,11 @@ import { esc, icon, ring, clamp, empty, $ } from '../ui.js';
 import { taskRow } from './tasks.js';
 import { calorieRing, macroBars } from './nutrition.js';
 import { weightCard, weightTile } from './weight.js';
+import { monthMoney, budgetMeter } from './finances.js';
 
 const fmtDate = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
 const fmtTime = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+const fmtMonthName = new Intl.DateTimeFormat(undefined, { month: 'long' });
 
 function isoWeek(d) {
   const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
@@ -63,6 +65,7 @@ export default {
     const max = Math.max(3, ...perDay);
     const weekDone = perDay.reduce((a, b) => a + b, 0);
 
+    const cash = monthMoney();
     const name = state.profile.name;
     const summary = [
       due.length ? `<b>${due.length}</b> task${due.length === 1 ? '' : 's'} to do` : totalToday ? 'All tasks done' : 'No tasks due',
@@ -143,7 +146,14 @@ export default {
           </div>
         </section>
 
-        <section class="card c-8">
+        <section class="card c-4">
+          <header class="card-head"><h3>Finances</h3><a class="link" href="#/finances">Open${icon('right')}</a></header>
+          <div class="biz-num"><strong>${money(cash.out)}</strong><span class="muted">spent in ${esc(fmtMonthName.format(now))}</span></div>
+          ${budgetMeter(cash.out) || '<div class="top-gap"></div>'}
+          <div class="kv tight"><div><span>Income</span><b>${money(cash.inc)}</b></div><div><span>${cash.net < 0 ? 'Overspent' : 'Saved'}</span><b class="${cash.net < 0 ? 'bad' : ''}">${money(Math.abs(cash.net))}</b></div></div>
+        </section>
+
+        <section class="card c-4 m-12">
           <header class="card-head"><h3>Businesses</h3><a class="link" href="#/business">Open${icon('right')}</a></header>
           <div class="list flush">${biz || `<p class="muted pad">Track income, costs and tasks per business. <a class="link inline" href="#/business">Add one</a></p>`}</div>
         </section>

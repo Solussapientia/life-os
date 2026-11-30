@@ -132,6 +132,7 @@ b, strong { font-weight: 650; }
   .c-5, .c-7, .c-8 { grid-column: span 12; }
   .c-4 { grid-column: span 6; }
   .c-4.statline { grid-column: span 4; }
+  .c-4.m-12 { grid-column: span 12; }
 }
 @container (max-width: 639px) {
   .grid { gap: 12px; }
@@ -254,6 +255,7 @@ button.row-main:active { opacity: .6; }
 /* ---------- nutrition ---------- */
 .daynav { display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 14px; background: var(--surface-2); }
 .daynav .icon-btn { width: 34px; height: 34px; }
+.daynav-label.wide { min-width: 138px; }
 .daynav-label { min-width: 104px; padding: 0 6px; text-align: center; font-weight: 600; font-size: 14px; }
 .summary { display: flex; align-items: center; gap: 28px; }
 .summary.compact { gap: 20px; }
@@ -288,7 +290,7 @@ button.row-main:active { opacity: .6; }
 /* ---------- charts ---------- */
 .bars { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; height: 150px; }
 .bar { display: grid; grid-template-rows: minmax(0, 1fr) 14px; gap: 8px; justify-items: center; }
-.bar > i, .pair-bars i { width: 100%; max-width: 26px; min-height: 4px; align-self: end; border-radius: 7px; background: var(--accent); opacity: .32; transform-origin: bottom; transition: height .6s var(--ease), opacity .3s; animation: grow .8s var(--ease-out) backwards; }
+.bar > i, .pair-bars i { width: 100%; max-width: 26px; min-height: 2px; align-self: end; border-radius: 6px 6px 0 0; background: var(--accent); opacity: .32; transform-origin: bottom; transition: height .6s var(--ease), opacity .3s; animation: grow .8s var(--ease-out) backwards; }
 .bar.on > i, .bar.on .pair-bars i { opacity: 1; }
 .bar span { color: var(--faint); font-size: 11px; font-weight: 600; line-height: 14px; }
 .bar.on span { color: var(--text); }
@@ -296,11 +298,27 @@ button.row-main:active { opacity: .6; }
 .bar:nth-child(5) i { animation-delay: .16s; } .bar:nth-child(6) i { animation-delay: .2s; } .bar:nth-child(7) i { animation-delay: .24s; } .bar:nth-child(8) i { animation-delay: .28s; }
 .goal-line { position: absolute; left: 0; right: 0; bottom: calc(22px + (100% - 22px) * var(--g)); border-top: 1.5px dashed var(--line-2); }
 .pair-bars { display: flex; align-items: flex-end; justify-content: center; gap: 3px; width: 100%; height: 100%; }
-.pair-bars i { width: 11px; border-radius: 5px; background: var(--green); }
+.pair-bars i { width: 11px; border-radius: 4px 4px 0 0; background: var(--green); }
+button.bar { cursor: pointer; border-radius: 10px; transition: background-color .2s; }
+button.bar:active .pair-bars i { opacity: .7; }
 .pair-bars i.out { background: var(--rose); }
 .legend { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
 .legend i { width: 8px; height: 8px; border-radius: 3px; background: var(--green); }
 .legend i.lg-out { background: var(--rose); margin-left: 6px; }
+
+/* ---------- finances ---------- */
+.stack { display: grid; gap: 14px; }
+.card.fill { display: flex; flex-direction: column; }
+.card.fill .bars { flex: 1; height: auto; min-height: 150px; max-height: 280px; }
+.budget { margin-bottom: 18px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+.budget .muted { margin-top: 8px; }
+.biz-num + .budget { margin-top: 14px; }
+.budget .macro-top { font-size: 13.5px; }
+.meter.big { height: 10px; border-radius: 5px; }
+.meter.big i { border-radius: 5px; }
+.top-gap { margin-top: 12px; }
+.card > .budget:last-of-type { margin-bottom: 14px; }
+button.link { cursor: pointer; }
 
 /* ---------- weight ---------- */
 .w-top { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 10px 14px; margin-bottom: 16px; }
@@ -531,6 +549,9 @@ button.row-main:active { opacity: .6; }
   .done > .check:hover svg { box-shadow: inset 0 0 0 2px var(--hc); }
   button.row:hover, a.row:hover { background: var(--surface-2); }
   .tabs button:hover { color: var(--text); }
+  button.bar:hover { background: var(--surface-2); }
+  button.bar:hover .pair-bars i { opacity: .75; }
+  button.bar.on:hover .pair-bars i { opacity: 1; }
 }
 
 /* ---------- phone / tablet ---------- */

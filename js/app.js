@@ -7,10 +7,11 @@ import nutrition from './views/nutrition.js';
 import habits from './views/habits.js';
 import business from './views/business.js';
 import notes from './views/notes.js';
+import finances from './views/finances.js';
 import settings from './views/settings.js';
 import weight from './views/weight.js';
 
-const routes = { '': dashboard, tasks, nutrition, habits, business, notes, settings };
+const routes = { '': dashboard, tasks, nutrition, habits, finances, business, notes, settings };
 const views = [...Object.values(routes), weight];
 const actions = Object.assign({}, ...views.map((v) => v.actions));
 const forms = Object.assign({}, ...views.map((v) => v.forms));
@@ -18,7 +19,7 @@ const changes = Object.assign({}, ...views.map((v) => v.changes));
 
 const NAV = [
   ['Overview', [['', 'Dashboard', 'grid']]],
-  ['Life', [['tasks', 'Tasks', 'tasks'], ['nutrition', 'Nutrition', 'food'], ['habits', 'Habits', 'habits'], ['notes', 'Notes', 'note']]],
+  ['Life', [['tasks', 'Tasks', 'tasks'], ['nutrition', 'Nutrition', 'food'], ['habits', 'Habits', 'habits'], ['finances', 'Finances', 'wallet'], ['notes', 'Notes', 'note']]],
   ['Work', [['business', 'Businesses', 'briefcase']]],
 ];
 
@@ -242,7 +243,7 @@ function welcome() {
     cancel: null,
     body: `
       <div class="welcome"><svg class="logo" aria-hidden="true"><use href="#logo"/></svg>
-        <p>One calm place for your day: tasks, nutrition, habits, notes and your businesses. Everything stays on this device.</p></div>
+        <p>One calm place for your day: tasks, nutrition, habits, finances, notes and your businesses. Everything stays on this device.</p></div>
       <label class="field"><span>What should we call you?</span><input name="name" placeholder="First name" autocomplete="given-name" enterkeyhint="done"></label>
       <label class="field"><span>Daily calorie goal</span><input name="cal" value="${state.settings.calGoal}" inputmode="numeric" pattern="[0-9]*"><em>kcal</em></label>`,
     onSubmit(d) {

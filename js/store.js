@@ -11,7 +11,7 @@ const fresh = () => ({
   v: 1,
   onboarded: false,
   profile: { name: '' },
-  settings: { theme: 'system', collapsed: false, currency: 'USD', calGoal: 2200, protein: 150, carbs: 230, fat: 70, weightUnit: defaultUnit(), weightGoal: 0 },
+  settings: { theme: 'system', collapsed: false, currency: 'USD', calGoal: 2200, protein: 150, carbs: 230, fat: 70, weightUnit: defaultUnit(), weightGoal: 0, budget: 0 },
   tasks: [],      // { id, title, due, area, prio, notes, done, doneAt, createdAt }
   foods: [],      // { id, date, meal, name, kcal, p, c, f }
   weights: [],    // { id, date, kg }  one entry per day; kept in kg, shown in the chosen unit
@@ -20,6 +20,8 @@ const fresh = () => ({
   businesses: [], // { id, name, color, goal, notes }
   txns: [],       // { id, biz, type: 'in' | 'out', amount, label, date }
   notes: [],      // { id, title, body, pinned, updatedAt }
+  money: [],      // personal finances: { id, type: 'in' | 'out', amount, cat, label, date }
+  accounts: [],   // { id, name, kind: 'asset' | 'debt', balance }
 });
 
 function normalise(raw) {
@@ -27,7 +29,7 @@ function normalise(raw) {
   const s = { ...f, ...raw };
   s.profile = { ...f.profile, ...raw.profile };
   s.settings = { ...f.settings, ...raw.settings };
-  for (const k of ['tasks', 'foods', 'weights', 'habits', 'businesses', 'txns', 'notes']) if (!Array.isArray(s[k])) s[k] = [];
+  for (const k of ['tasks', 'foods', 'weights', 'habits', 'businesses', 'txns', 'notes', 'money', 'accounts']) if (!Array.isArray(s[k])) s[k] = [];
   if (!s.habitLog || typeof s.habitLog !== 'object') s.habitLog = {};
   delete s.water; delete s.settings.water; // water tracking was removed
   return s;
@@ -111,6 +113,13 @@ export function money(n) {
     catch { moneyFmt = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }); }
   }
   return moneyFmt.format(Math.round(n));
+}
+
+/** Like money(), but keeps the cents when there are any. */
+export function moneyExact(n) {
+  if (Number.isInteger(n)) return money(n);
+  try { return new Intl.NumberFormat(undefined, { style: 'currency', currency: state.settings.currency || 'USD' }).format(n); }
+  catch { return n.toFixed(2); }
 }
 
 /* ---------- weight ---------- */

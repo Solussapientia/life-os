@@ -69,7 +69,7 @@ export default {
       toast('Backup exported');
     },
     async 'data-reset'() {
-      if (await confirmSheet({ title: 'Erase everything?', message: 'This permanently deletes all tasks, food logs, weigh-ins, habits, businesses and notes on this device. It cannot be undone.', confirm: 'Erase' })) {
+      if (await confirmSheet({ title: 'Erase everything?', message: 'This permanently deletes all tasks, food logs, weigh-ins, habits, finances, businesses and notes on this device. It cannot be undone.', confirm: 'Erase' })) {
         replaceState(null);
         toast('All data erased');
       }

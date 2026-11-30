@@ -34,6 +34,7 @@ const I = {
   down: '<path d="M17 7 7 17M16 17H7V8"/>',
   clock: '<circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3 2"/>',
   share: '<path d="M12 15V3M8 7l4-4 4 4M7 11H6a1.500 1.500 0 0 0-1.500 1.500v7A1.500 1.500 0 0 0 6 21h12a1.500 1.500 0 0 0 1.500-1.500v-7A1.500 1.500 0 0 0 18 11h-1"/>',
+  wallet: '<path d="M4 7.500A2.500 2.500 0 0 1 6.500 5H17a1 1 0 0 1 1 1v2"/><path d="M4 7.500V17a2.500 2.500 0 0 0 2.500 2.500H19a1 1 0 0 0 1-1V9a1 1 0 0 0-1-1H6.500A2.500 2.500 0 0 1 4 7.500Z"/><circle cx="16" cy="13.750" r="1" fill="currentColor" stroke="none"/>',
   trend: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
   target: '<circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="4.500"/><circle cx="12" cy="12" r=".8" fill="currentColor"/>',
 };
