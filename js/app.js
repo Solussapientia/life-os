@@ -1,0 +1,276 @@
+// Life OS shell: sidebar, routing, rendering loop, theme, install plumbing.
+import { state, update, on, flush, dateKey, dueTasks } from './store.js';
+import { esc, icon, $, patch, setHTML, haptic, openSheet } from './ui.js';
+import dashboard from './views/dashboard.js';
+import tasks from './views/tasks.js';
+import nutrition from './views/nutrition.js';
+import habits from './views/habits.js';
+import business from './views/business.js';
+import notes from './views/notes.js';
+import settings from './views/settings.js';
+
+const routes = { '': dashboard, tasks, nutrition, habits, business, notes, settings };
+const views = Object.values(routes);
+const actions = Object.assign({}, ...views.map((v) => v.actions));
+const forms = Object.assign({}, ...views.map((v) => v.forms));
+const changes = Object.assign({}, ...views.map((v) => v.changes));
+
+const NAV = [
+  ['Overview', [['', 'Dashboard', 'grid']]],
+  ['Life', [['tasks', 'Tasks', 'tasks'], ['nutrition', 'Nutrition', 'food'], ['habits', 'Habits', 'habits'], ['notes', 'Notes', 'note']]],
+  ['Work', [['business', 'Businesses', 'briefcase']]],
+];
+
+const mobile = matchMedia('(max-width: 900px)');
+const fmtTopDate = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+
+/* ---------- shell ---------- */
+setHTML($('#app'), `
+  <div class="app ${state.settings.collapsed ? 'collapsed' : ''}" id="shell">
+    <aside class="sidebar" id="sidebar" aria-label="Main menu">
+      <a class="brand" href="#/"><svg class="logo" aria-hidden="true"><use href="#logo"/></svg><span class="brand-name">Life OS</span></a>
+      <nav class="nav" id="nav"></nav>
+      <div class="side-foot" id="side-foot"></div>
+    </aside>
+    <div class="scrim" id="scrim" data-action="drawer-close"></div>
+    <div class="main">
+      <header class="topbar">
+        <button class="icon-btn menu-btn" data-action="menu" aria-label="Menu" aria-controls="sidebar">${icon('menu')}</button>
+        <h1 id="title">Dashboard</h1>
+        <span class="top-date" id="top-date"></span>
+        <button class="icon-btn" data-action="theme-toggle" aria-label="Switch light or dark" id="theme-btn"></button>
+      </header>
+      <main class="scroll" id="scroll"><div class="view" id="view"></div></main>
+    </div>
+  </div>`);
+
+const shell = $('#shell'), sidebar = $('#sidebar'), scrim = $('#scrim'), navEl = $('#nav'), viewEl = $('#view'), scrollEl = $('#scroll');
+
+/* ---------- theme ---------- */
+const prefersLight = matchMedia('(prefers-color-scheme: light)');
+const resolveTheme = () => (state.settings.theme === 'system' ? (prefersLight.matches ? 'light' : 'dark') : state.settings.theme);
+function applyTheme() {
+  const t = resolveTheme();
+  if (document.documentElement.dataset.theme !== t) document.documentElement.dataset.theme = t;
+  $('#theme-btn').innerHTML = icon(t === 'dark' ? 'sun' : 'moon');
+}
+function setTheme(theme) {
+  const go = () => update((s) => { s.settings.theme = theme; });
+  // Cross-fade the whole page where the browser supports it.
+  if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(() => { go(); applyTheme(); });
+  else go();
+}
+prefersLight.addEventListener('change', applyTheme);
+document.addEventListener('lifeos:theme', (e) => setTheme(e.detail));
+
+/* ---------- routing + rendering ---------- */
+let route = { view: dashboard, name: '', params: [] };
+
+function parseRoute() {
+  const [name = '', ...params] = location.hash.replace(/^#\/?/, '').split('?')[0].split('/').filter(Boolean);
+  return routes[name] ? { view: routes[name], name, params } : { view: dashboard, name: '', params: [] };
+}
+
+function renderNav() {
+  const badge = dueTasks().length;
+  const activeBiz = route.name === 'business' ? route.params[0] : null;
+  const link = (key, href, inner, on) => `<a class="nav-item ${on ? 'on' : ''}" href="${href}" data-key="${key}" ${on ? 'aria-current="page"' : ''}>${inner}</a>`;
+  patch(navEl, `<i class="nav-glider" id="glider" data-key="glider"></i>` + NAV.map(([group, items]) => `
+    <p class="nav-group" data-key="grp-${group}">${group}</p>
+    ${items.map(([id, label, ic]) => link('nav-' + id, '#/' + id,
+      `${icon(ic)}<span class="nav-label">${label}</span>${id === 'tasks' && badge ? `<span class="nav-badge">${badge}</span>` : ''}`,
+      route.name === id && !(id === 'business' && activeBiz && state.businesses.some((b) => b.id === activeBiz)))).join('')}
+    ${group === 'Work' ? state.businesses.map((b) => link('nav-biz-' + b.id, '#/business/' + b.id,
+      `<span class="nav-dot"><i style="background:${esc(b.color)}"></i></span><span class="nav-label">${esc(b.name)}</span>`, activeBiz === b.id)).join('') : ''}
+  `).join(''));
+  patch($('#side-foot'), `<a class="nav-item ${route.name === 'settings' ? 'on' : ''}" href="#/settings" data-key="nav-settings">${icon('settings')}<span class="nav-label">Settings</span></a>`);
+  moveGlider();
+}
+
+/** Slide the highlight behind the active menu item. */
+function moveGlider() {
+  const g = $('#glider');
+  const active = $('.nav-item.on', navEl);
+  if (!g) return;
+  if (!active) { g.style.opacity = 0; return; }
+  g.style.opacity = 1;
+  g.style.height = active.offsetHeight + 'px';
+  g.style.transform = `translate3d(0,${active.offsetTop}px,0)`;
+}
+
+function renderView(enter) {
+  const html = route.view.render(route.params);
+  if (enter) {
+    setHTML(viewEl, html);
+    scrollEl.scrollTop = 0;
+    viewEl.classList.remove('view-enter');
+    viewEl.offsetHeight;
+    viewEl.classList.add('view-enter');
+    clearTimeout(renderView.t);
+    renderView.t = setTimeout(() => viewEl.classList.remove('view-enter'), 1100);
+  } else patch(viewEl, html);
+  const title = route.view.title(route.params);
+  $('#title').textContent = title;
+  document.title = route.name ? `${title} · Life OS` : 'Life OS';
+}
+
+function navigate() {
+  route = parseRoute();
+  renderView(true);
+  renderNav();
+  closeDrawer();
+}
+
+// Coalesce state changes into one render per frame.
+let queued = false;
+on(() => {
+  if (queued) return;
+  queued = true;
+  requestAnimationFrame(() => {
+    queued = false;
+    applyTheme();
+    renderView(false);
+    renderNav();
+  });
+});
+
+addEventListener('hashchange', navigate);
+
+/* ---------- drawer / sidebar ---------- */
+function openDrawer() { shell.classList.add('drawer-open'); haptic(6); }
+function closeDrawer() { shell.classList.remove('drawer-open'); }
+
+Object.assign(actions, {
+  menu() {
+    if (mobile.matches) shell.classList.contains('drawer-open') ? closeDrawer() : openDrawer();
+    else {
+      const collapsed = shell.classList.toggle('collapsed');
+      update((s) => { s.settings.collapsed = collapsed; });
+    }
+  },
+  'drawer-close': closeDrawer,
+  'theme-toggle'() { haptic(6); setTheme(resolveTheme() === 'dark' ? 'light' : 'dark'); },
+});
+
+// Drag the drawer closed with a finger.
+{
+  let x0 = null, y0 = 0, dx = 0, drag = false, decided = false, w = 0, t0 = 0;
+  const start = (e) => {
+    if (!mobile.matches || !shell.classList.contains('drawer-open')) return;
+    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; drag = decided = false; w = sidebar.offsetWidth; t0 = e.timeStamp;
+  };
+  const move = (e) => {
+    if (x0 == null) return;
+    const mx = e.touches[0].clientX - x0, my = e.touches[0].clientY - y0;
+    if (!decided) {
+      if (Math.abs(mx) < 8 && Math.abs(my) < 8) return;
+      decided = true;
+      drag = Math.abs(mx) > Math.abs(my) && mx < 0;
+      if (drag) shell.classList.add('dragging');
+    }
+    if (!drag) return;
+    dx = Math.min(0, mx);
+    sidebar.style.transform = `translate3d(${dx}px,0,0)`;
+    scrim.style.opacity = String(1 + dx / w);
+  };
+  const end = (e) => {
+    if (x0 == null) return;
+    x0 = null;
+    if (!drag) return;
+    shell.classList.remove('dragging');
+    sidebar.style.transform = '';
+    scrim.style.opacity = '';
+    if (dx < -w * 0.3 || -dx / Math.max(1, e.timeStamp - t0) > 0.5) closeDrawer();
+  };
+  for (const el of [sidebar, scrim]) {
+    el.addEventListener('touchstart', start, { passive: true });
+    el.addEventListener('touchmove', move, { passive: true });
+    el.addEventListener('touchend', end);
+    el.addEventListener('touchcancel', end);
+  }
+}
+sidebar.addEventListener('click', (e) => { if (e.target.closest('a')) closeDrawer(); });
+mobile.addEventListener('change', () => { closeDrawer(); moveGlider(); });
+addEventListener('resize', moveGlider);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDrawer(); });
+
+/* ---------- event delegation ---------- */
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-action]');
+  if (!el || el.disabled) return;
+  actions[el.dataset.action]?.(el, e);
+});
+document.addEventListener('submit', (e) => {
+  const form = e.target.closest('form[data-form]');
+  if (!form) return;
+  e.preventDefault();
+  forms[form.dataset.form]?.(form, Object.fromEntries(new FormData(form)));
+});
+document.addEventListener('change', (e) => {
+  const el = e.target.closest('[data-change]');
+  if (el) changes[el.dataset.change]?.(el, e);
+});
+// iOS only applies :active styles when a touch listener exists.
+document.addEventListener('touchstart', () => {}, { passive: true });
+
+/* ---------- clock ---------- */
+let lastDay = dateKey(), tickTimer;
+function tick() {
+  clearTimeout(tickTimer);
+  if (document.hidden) return;
+  const today = dateKey();
+  if (today !== lastDay) { lastDay = today; update(() => {}); } // midnight rollover
+  route.view.tick?.();
+  $('#top-date').textContent = fmtTopDate.format(new Date());
+  tickTimer = setTimeout(tick, 1000 - (Date.now() % 1000) + 5);
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) flush();
+  else { update(() => {}); tick(); }
+});
+addEventListener('pagehide', flush);
+
+/* ---------- first run ---------- */
+function welcome() {
+  openSheet({
+    title: 'Welcome to Life OS',
+    submit: 'Get started',
+    cancel: null,
+    body: `
+      <div class="welcome"><svg class="logo" aria-hidden="true"><use href="#logo"/></svg>
+        <p>One calm place for your day: tasks, nutrition, habits, notes and your businesses. Everything stays on this device.</p></div>
+      <label class="field"><span>What should we call you?</span><input name="name" placeholder="First name" autocomplete="given-name" enterkeyhint="done"></label>
+      <label class="field"><span>Daily calorie goal</span><input name="cal" value="${state.settings.calGoal}" inputmode="numeric" pattern="[0-9]*"><em>kcal</em></label>`,
+    onSubmit(d) {
+      update((s) => {
+        s.profile.name = d.name.trim().slice(0, 40);
+        const cal = Math.round(parseFloat(d.cal));
+        if (cal > 0) s.settings.calGoal = cal;
+      });
+    },
+    onClose: () => update((s) => { s.onboarded = true; }),
+  });
+}
+
+/* ---------- boot ---------- */
+applyTheme();
+navigate();
+tick();
+let booted = false;
+function reveal() {
+  if (booted) return;
+  booted = true;
+  $('#boot')?.classList.add('out');
+  setTimeout(() => $('#boot')?.remove(), 700);
+  if (!state.onboarded) setTimeout(welcome, 350);
+}
+// Lift the launch screen once the first frame is painted (with a timer fallback).
+requestAnimationFrame(() => requestAnimationFrame(reveal));
+setTimeout(reveal, 400);
+
+navigator.storage?.persist?.().catch(() => {});
+
+const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+if ('serviceWorker' in navigator && (!local || location.search.includes('sw'))) {
+  addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}

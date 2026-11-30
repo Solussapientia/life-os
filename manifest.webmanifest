@@ -1,0 +1,23 @@
+{
+  "name": "Life OS",
+  "short_name": "Life OS",
+  "description": "One calm dashboard for your day: tasks, nutrition, habits, notes and your businesses.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0A100F",
+  "theme_color": "#0A100F",
+  "categories": ["productivity", "lifestyle", "health"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-1024.png", "sizes": "1024x1024", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Tasks", "url": "./#/tasks" },
+    { "name": "Nutrition", "url": "./#/nutrition" },
+    { "name": "Habits", "url": "./#/habits" }
+  ]
+}
