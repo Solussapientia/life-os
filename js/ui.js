@@ -34,6 +34,7 @@ const I = {
   down: '<path d="M17 7 7 17M16 17H7V8"/>',
   clock: '<circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3 2"/>',
   share: '<path d="M12 15V3M8 7l4-4 4 4M7 11H6a1.500 1.500 0 0 0-1.500 1.500v7A1.500 1.500 0 0 0 6 21h12a1.500 1.500 0 0 0 1.500-1.500v-7A1.500 1.500 0 0 0 18 11h-1"/>',
+  trend: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
   target: '<circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="4.500"/><circle cx="12" cy="12" r=".8" fill="currentColor"/>',
 };
 export const icon = (name, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${I[name] || ''}</svg>`;
@@ -60,6 +61,7 @@ function syncNode(a, b) {
     if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue;
     return;
   }
+  if (a.hasAttribute('data-live')) return; // owned by a pointer handler; leave it alone
   for (const { name, value } of b.attributes) if (a.getAttribute(name) !== value) a.setAttribute(name, value);
   for (const { name } of [...a.attributes]) if (!b.hasAttribute(name)) a.removeAttribute(name);
   const tag = a.tagName;

@@ -1,6 +1,6 @@
 // Life OS service worker: the app shell is cached so launches are instant and work offline.
 // Bump VERSION whenever files change so installed copies pick up the update.
-const VERSION = 'lifeos-v1';
+const VERSION = 'lifeos-v2';
 const SHELL = [
   './',
   'index.html',
@@ -16,6 +16,7 @@ const SHELL = [
   'js/views/business.js',
   'js/views/notes.js',
   'js/views/settings.js',
+  'js/views/weight.js',
   'icons/favicon.svg',
   'icons/icon-192.png',
   'icons/apple-touch-icon.png',

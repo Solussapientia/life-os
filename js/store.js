@@ -4,14 +4,17 @@ import { toast } from './ui.js';
 
 const KEY = 'lifeos:v1';
 
+// Pounds where they are the norm, kilograms everywhere else.
+const defaultUnit = () => (/-(US|LR|MM)\b/i.test(navigator.language || '') ? 'lb' : 'kg');
+
 const fresh = () => ({
   v: 1,
   onboarded: false,
   profile: { name: '' },
-  settings: { theme: 'system', collapsed: false, currency: 'USD', calGoal: 2200, protein: 150, carbs: 230, fat: 70, water: 8 },
+  settings: { theme: 'system', collapsed: false, currency: 'USD', calGoal: 2200, protein: 150, carbs: 230, fat: 70, weightUnit: defaultUnit(), weightGoal: 0 },
   tasks: [],      // { id, title, due, area, prio, notes, done, doneAt, createdAt }
   foods: [],      // { id, date, meal, name, kcal, p, c, f }
-  water: {},      // { 'YYYY-MM-DD': glasses }
+  weights: [],    // { id, date, kg }  one entry per day; kept in kg, shown in the chosen unit
   habits: [],     // { id, name, color, createdAt }
   habitLog: {},   // { 'YYYY-MM-DD': { habitId: true } }
   businesses: [], // { id, name, color, goal, notes }
@@ -24,8 +27,9 @@ function normalise(raw) {
   const s = { ...f, ...raw };
   s.profile = { ...f.profile, ...raw.profile };
   s.settings = { ...f.settings, ...raw.settings };
-  for (const k of ['tasks', 'foods', 'habits', 'businesses', 'txns', 'notes']) if (!Array.isArray(s[k])) s[k] = [];
-  for (const k of ['water', 'habitLog']) if (!s[k] || typeof s[k] !== 'object') s[k] = {};
+  for (const k of ['tasks', 'foods', 'weights', 'habits', 'businesses', 'txns', 'notes']) if (!Array.isArray(s[k])) s[k] = [];
+  if (!s.habitLog || typeof s.habitLog !== 'object') s.habitLog = {};
+  delete s.water; delete s.settings.water; // water tracking was removed
   return s;
 }
 
@@ -108,6 +112,15 @@ export function money(n) {
   }
   return moneyFmt.format(Math.round(n));
 }
+
+/* ---------- weight ---------- */
+const LB = 2.2046226218;
+export const unit = () => (state.settings.weightUnit === 'kg' ? 'kg' : 'lb');
+export const fromKg = (kg) => (unit() === 'kg' ? kg : kg * LB);
+export const toKg = (v) => (unit() === 'kg' ? v : v / LB);
+export const fmtWeight = (kg) => fromKg(kg).toFixed(1);
+/** All weigh-ins, oldest first. */
+export const weighIns = () => [...state.weights].sort((a, b) => a.date.localeCompare(b.date));
 
 /* ---------- selectors ---------- */
 export const PRIORITY = ['None', 'Low', 'Medium', 'High'];

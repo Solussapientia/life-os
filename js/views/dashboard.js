@@ -2,6 +2,7 @@ import { state, dateKey, lastDays, weekdayShort, doneOn, dueTasks, sortTasks, nu
 import { esc, icon, ring, clamp, empty, $ } from '../ui.js';
 import { taskRow } from './tasks.js';
 import { calorieRing, macroBars } from './nutrition.js';
+import { weightCard, weightTile } from './weight.js';
 
 const fmtDate = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
 const fmtTime = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -50,12 +51,11 @@ export default {
       if (next.length) { focus = [...next, ...doneToday]; focusNote = 'Nothing due today. Here is what is next.'; }
     }
 
-    // Nutrition, habits, water
+    // Nutrition and habits
     const food = nutrition(today);
     const kcalLeft = s.calGoal - food.kcal;
     const hTotal = state.habits.length;
     const hDone = habitsDoneCount(today);
-    const water = state.water[today] || 0;
 
     // Week of completed tasks
     const days = lastDays(7, today);
@@ -110,14 +110,7 @@ export default {
           ring({ size: 40, stroke: 5, value: food.kcal / s.calGoal, color: kcalLeft < 0 ? 'var(--rose)' : 'var(--amber)' }))}
         ${tile('#/habits', 'Habits', `${hDone}<em>/${hTotal}</em>`, hTotal ? (hDone === hTotal ? 'Perfect day' : `${hTotal - hDone} to go`) : 'None yet',
           ring({ size: 40, stroke: 5, value: hTotal ? hDone / hTotal : 0, color: 'var(--violet)' }))}
-        <div class="tile c-3">
-          <div class="tile-top"><span>Water</span>${ring({ size: 40, stroke: 5, value: water / s.water, color: 'var(--blue)' })}</div>
-          <strong>${water}<em>/${s.water}</em></strong>
-          <div class="tile-ctl">
-            <button class="icon-btn sm" data-action="water-add" data-by="-1" aria-label="Remove a glass">${icon('minus')}</button>
-            <button class="icon-btn sm fill" data-action="water-add" data-by="1" aria-label="Add a glass">${icon('plus')}</button>
-          </div>
-        </div>
+        ${weightTile()}
 
         <section class="card c-7">
           <header class="card-head"><h3>Today's focus</h3><a class="link" href="#/tasks">All tasks${icon('right')}</a></header>
@@ -135,6 +128,8 @@ export default {
           </div>
         </section>
 
+        ${weightCard('c-8')}
+
         <section class="card c-4">
           <header class="card-head"><h3>Habits</h3><a class="link" href="#/habits">${hDone}/${hTotal}${icon('right')}</a></header>
           <div class="pills">${state.habits.map((h) => `<button class="pill ${habitDone(h.id, today) ? 'on' : ''}" style="--hc:${esc(h.color)}" data-key="pill-${h.id}" data-action="habit-toggle" data-id="${h.id}" data-date="${today}" aria-pressed="${habitDone(h.id, today)}">
@@ -148,7 +143,7 @@ export default {
           </div>
         </section>
 
-        <section class="card c-4 wide">
+        <section class="card c-8">
           <header class="card-head"><h3>Businesses</h3><a class="link" href="#/business">Open${icon('right')}</a></header>
           <div class="list flush">${biz || `<p class="muted pad">Track income, costs and tasks per business. <a class="link inline" href="#/business">Add one</a></p>`}</div>
         </section>

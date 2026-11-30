@@ -1,5 +1,6 @@
 import { state, update, uid, dateKey, addDays, fmtDay, lastDays, weekdayShort, nutrition, num, removeWithUndo } from '../store.js';
 import { esc, icon, ring, clamp, openSheet, haptic, invalid, seg, empty } from '../ui.js';
+import { weightCard } from './weight.js';
 
 let day = dateKey();
 
@@ -57,21 +58,6 @@ export function macroBars(t) {
     </div>`).join('');
 }
 
-export function waterCard(d = dateKey()) {
-  const goal = state.settings.water;
-  const have = state.water[d] || 0;
-  const cups = Array.from({ length: Math.max(goal, have) }, (_, i) =>
-    `<button class="cup ${i < have ? 'on' : ''}" data-action="water-set" data-date="${d}" data-n="${i + 1}" aria-label="${i + 1} glasses">${icon('drop')}</button>`).join('');
-  return `<section class="card c-4" data-key="water">
-    <header class="card-head"><h3>Water</h3><span class="muted"><b>${have}</b> / ${goal} glasses</span></header>
-    <div class="cups">${cups}</div>
-    <div class="btn-row">
-      <button class="btn soft" data-action="water-add" data-date="${d}" data-by="-1" aria-label="Remove a glass">${icon('minus')}</button>
-      <button class="btn soft grow" data-action="water-add" data-date="${d}" data-by="1">${icon('plus')}<span>Add a glass</span></button>
-    </div>
-  </section>`;
-}
-
 export default {
   title: () => 'Nutrition',
 
@@ -125,7 +111,7 @@ export default {
             ${macroBars(t)}
           </div>
         </section>
-        ${waterCard(day)}
+        ${weightCard('c-4', { height: 150, list: true })}
         <section class="card c-8">
           <header class="card-head"><h3>Meals</h3></header>
           ${meals}
@@ -159,17 +145,6 @@ export default {
       day = next;
       haptic(4);
       update(() => {});
-    },
-    'water-add'(el) {
-      const d = el.dataset.date || dateKey();
-      haptic();
-      update((s) => { s.water[d] = Math.max(0, (s.water[d] || 0) + +el.dataset.by); });
-    },
-    'water-set'(el) {
-      const d = el.dataset.date || dateKey();
-      const k = +el.dataset.n;
-      haptic();
-      update((s) => { s.water[d] = s.water[d] === k ? k - 1 : k; });
     },
   },
 };

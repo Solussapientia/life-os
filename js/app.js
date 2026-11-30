@@ -8,9 +8,10 @@ import habits from './views/habits.js';
 import business from './views/business.js';
 import notes from './views/notes.js';
 import settings from './views/settings.js';
+import weight from './views/weight.js';
 
 const routes = { '': dashboard, tasks, nutrition, habits, business, notes, settings };
-const views = Object.values(routes);
+const views = [...Object.values(routes), weight];
 const actions = Object.assign({}, ...views.map((v) => v.actions));
 const forms = Object.assign({}, ...views.map((v) => v.forms));
 const changes = Object.assign({}, ...views.map((v) => v.changes));
@@ -57,7 +58,10 @@ function applyTheme() {
 function setTheme(theme) {
   const go = () => update((s) => { s.settings.theme = theme; });
   // Cross-fade the whole page where the browser supports it.
-  if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(() => { go(); applyTheme(); });
+  if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const t = document.startViewTransition(() => { go(); applyTheme(); });
+    for (const k of ['ready', 'finished']) t[k]?.catch(() => {}); // rejected when the page is in the background
+  }
   else go();
 }
 prefersLight.addEventListener('change', applyTheme);
@@ -262,7 +266,7 @@ function reveal() {
   booted = true;
   $('#boot')?.classList.add('out');
   setTimeout(() => $('#boot')?.remove(), 700);
-  if (!state.onboarded) setTimeout(welcome, 350);
+  setTimeout(() => { if (!state.onboarded) welcome(); }, 350);
 }
 // Lift the launch screen once the first frame is painted (with a timer fallback).
 requestAnimationFrame(() => requestAnimationFrame(reveal));
