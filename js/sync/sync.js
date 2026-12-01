@@ -53,6 +53,14 @@ function net(k) {
   };
 }
 
+/** Where this device's synced copy lives and how to prove access, or null while sync is off. */
+export async function syncAuth() {
+  const c = cfg();
+  if (!c) return null;
+  const k = await keysFor(c.code);
+  return { url: `${SERVER}/v1/docs/${k.id}`, headers: { Authorization: `Bearer ${k.token}` } };
+}
+
 /* ---------- status ---------- */
 let status = { state: 'off', error: '' };  // off | ok | syncing | offline | error
 let lastOk = 0;

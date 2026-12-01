@@ -2,6 +2,7 @@
 import { emit } from '../store.js';
 import { esc, icon, toast, haptic, $, copyText as copy } from '../ui.js';
 import { syncInfo } from '../sync/sync.js';
+import { remoteInfo, enableRemote, disableRemote } from '../agent/remote.js';
 import { run, access, setAccess, newKey, activity, clearActivity, canUndo, spec, guide, VERSION } from '../agent/engine.js';
 
 export const BASE = location.origin + location.pathname.replace(/index\.html$/, '');
@@ -10,7 +11,8 @@ let replies = [];      // this session's replies, newest first
 let seq = 0;
 let fromLink = null;   // the reply to the link that opened this page, shown large for agents reading the screen
 
-const VIA = { js: 'JavaScript', link: 'link', console: 'command box' };
+const VIA = { js: 'JavaScript', link: 'link', console: 'command box', remote: 'remote address' };
+let busy = false; // a remote on/off request is in flight
 const fmtClock = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
 const fmtWhen = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
@@ -45,6 +47,7 @@ export default {
     const api = spec();
     const total = api.groups.reduce((n, g) => n + g.commands.length, 0);
     const example = `${BASE}#/agent?key=${a.key || 'YOUR_KEY'}&do=tasks.add&title=Call+the+bank&due=tomorrow`;
+    const r = remoteInfo();
 
     return `
       <div class="page-head"><p>Let your AI agent run Life OS for you while you talk to it · <b>${total}</b> commands</p></div>
@@ -57,21 +60,36 @@ export default {
         <section class="card c-6">
           <header class="card-head"><h3>Connect your agent</h3></header>
           <ol class="steps">
-            <li>Copy the agent guide and paste it into your agent's instructions.</li>
-            <li>Keep Life OS open in the browser your agent uses.</li>
-            <li>Talk to your agent: "add a task", "I had eggs for breakfast", "I weighed 178".</li>
+            <li>Turn on <b>From any AI, anywhere</b> on this page.</li>
+            <li>Copy the agent guide and paste it into your AI's instructions. It includes your address.</li>
+            <li>Keep Life OS open here and talk to your AI: "add a task", "I had eggs for breakfast", "I weighed 178". Changes appear on this screen.</li>
           </ol>
           <div class="btn-row wrap">
             <button class="btn primary" data-action="agent-copy-guide">${icon('copy')}<span>Copy agent guide</span></button>
             <a class="btn soft" href="agent.md" target="_blank" rel="noopener">${icon('note')}<span>Open guide</span></a>
           </div>
-          <p class="callout">${icon('cloud')}<span>${syncInfo().on
-            ? 'Sync is on: what your agent does here reaches your other devices within a few seconds.'
-            : 'Commands change the data in <b>this browser</b>. To see them on your phone too, turn on sync in <a class="link inline" href="#/settings">Settings</a>.'}</span></p>
+          <p class="callout">${icon('cloud')}<span>${r.on
+            ? 'Your AI can reach Life OS from anywhere, and everything it does shows up on all your synced devices.'
+            : syncInfo().on ? 'Sync is on. Turn on "From any AI, anywhere" so an AI outside this browser can make changes you see here.'
+              : 'Without the remote address, an AI can only change Life OS in a browser it controls itself, and you will not see it here.'}</span></p>
         </section>
 
-        <section class="card c-6">
-          <header class="card-head"><h3>Commands by link</h3></header>
+        <section class="card c-6" data-key="remote">
+          <header class="card-head"><h3>From any AI, anywhere</h3><span class="pill ${r.on ? 'ok' : 'off'}">${r.on ? 'On' : 'Off'}</span></header>
+          ${!r.syncOn ? `<p class="muted">Give your AI one web address and it can run Life OS from anywhere: a chat app, a phone shortcut, a script. What it does appears on your screen about a second later. This travels through sync, so turn that on first.</p>
+            <a class="btn primary" href="#/settings">${icon('cloud')}<span>Turn on sync in Settings</span></a>`
+          : `<label class="switch"><input type="checkbox" data-change="remote-toggle" ${r.on ? 'checked' : ''} ${busy ? 'disabled' : ''}><i></i><span>Allow remote commands</span></label>
+            ${r.on && r.url ? `<span class="muted">Your AI's address (keep it secret, it works like a password)</span><pre class="json wrap" id="remote-url">${esc(r.url)}</pre>
+              <div class="btn-row wrap top-gap"><button class="btn soft sm" data-action="remote-copy">${icon('copy')}<span>Copy address</span></button>
+              <button class="btn soft sm" data-action="remote-new">New address</button></div>`
+            : r.on ? `<p class="muted">Remote commands are on. The address was made on another of your devices and is only shown there.</p>
+              <button class="btn soft sm" data-action="remote-new">Make a new address here</button>` : ''}
+            <p class="muted top-gap">Commands run on whichever of your devices has Life OS open; if none does, they wait until you open it. The command text and its reply pass through your sync server unencrypted and are deleted within ten minutes. Your stored data stays encrypted.</p>`}
+        </section>
+
+        <section class="card c-12">
+
+          <header class="card-head"><h3>Commands by link</h3><span class="muted hint">For an agent driving this browser</span></header>
           <label class="switch"><input type="checkbox" data-change="agent-links" ${a.links ? 'checked' : ''}><i></i><span>Allow commands by link</span></label>
           <p class="muted">For agents that can only open web addresses. Each link must carry your secret key, so other websites cannot send commands.</p>
           ${a.links ? `<div class="keybox"><span class="muted">Your key</span><code id="agent-key">${esc(a.key)}</code>
@@ -115,7 +133,11 @@ export default {
   },
 
   actions: {
-    'agent-copy-guide': () => copy(guide({ base: BASE, key: access().key || 'YOUR_KEY' }), 'Agent guide copied'),
+    'agent-copy-guide': () => copy(guide({ base: BASE, key: access().key || 'YOUR_KEY', remote: remoteInfo().url }), remoteInfo().url ? 'Agent guide copied, with your address' : 'Agent guide copied'),
+    'remote-copy': () => copy(remoteInfo().url, 'Address copied'),
+    'remote-new'() {
+      enableRemote().then(() => toast('New address made. The old one no longer works.')).catch((e) => toast(e.message)).finally(emit);
+    },
     'agent-copy-key': () => copy(access().key, 'Key copied'),
     'agent-new-key'() { setAccess({ key: newKey() }); toast('New key made. Links using the old key stop working.'); emit(); },
     'agent-example'(el) { const input = $('#agent-command'); if (input) { input.value = el.dataset.command; input.focus(); } },
@@ -136,5 +158,13 @@ export default {
 
   changes: {
     'agent-links'(el) { setAccess({ links: el.checked }); haptic(); emit(); },
+    'remote-toggle'(el) {
+      busy = true;
+      (el.checked ? enableRemote() : disableRemote())
+        .then(() => toast(el.checked ? 'Remote commands are on' : 'Remote commands are off'))
+        .catch((e) => toast(e.message))
+        .finally(() => { busy = false; emit(); });
+      haptic();
+    },
   },
 };

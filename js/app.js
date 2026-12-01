@@ -13,6 +13,7 @@ import weight from './views/weight.js';
 import agent, { noteReply, BASE } from './views/agent.js';
 import { run, runLink, install, onResult } from './agent/engine.js';
 import { initSync, onSync, syncInfo } from './sync/sync.js';
+import { initRemote, onRemote } from './agent/remote.js';
 
 const routes = { '': dashboard, tasks, nutrition, habits, finances, business, notes, agent, settings };
 const views = [...Object.values(routes), weight];
@@ -179,6 +180,8 @@ function showSync() {
 onSync(() => { showSync(); if (route.name === 'settings' || route.name === 'agent') emit(); });
 initSync();
 showSync();
+initRemote();
+onRemote(() => { if (route.name === 'agent') emit(); });
 
 /* ---------- agent API ---------- */
 install(BASE);

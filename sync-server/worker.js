@@ -1,26 +1,125 @@
-// Life OS sync server (Cloudflare Worker + D1).
+// Life OS sync server (Cloudflare Worker + D1). Two jobs:
 //
-// It stores one encrypted blob per sync code and nothing else. The browser derives the
-// document id, an access token and the encryption key from the code; this server sees the
-// id, a hash of the token, and scrambled text it cannot read.
+// 1. Sync. Stores one encrypted blob per sync code. The browser derives the document id, an
+//    access token and the encryption key from the code; this server sees the id, a hash of the
+//    token, and scrambled text it cannot read.
 //
-//   GET    /v1/docs/:id   X-Have: <version>   -> 200 body + X-Version | 204 unchanged | 404
-//   PUT    /v1/docs/:id   X-Base: <version>   -> 200 + X-Version | 412 someone saved first
-//   DELETE /v1/docs/:id                        -> 204
-// Every request carries "Authorization: Bearer <token>".
+//      GET    /v1/docs/:id          X-Have: <version>  -> 200 body + X-Version | 204 unchanged | 404
+//      PUT    /v1/docs/:id          X-Base: <version>  -> 200 + X-Version | 412 someone saved first
+//      DELETE /v1/docs/:id                              -> 204
+//
+// 2. Remote commands for an AI agent. The agent sends a command to an address that contains a
+//    secret key. The command waits in a queue until one of the owner's devices (which keep a
+//    request open here) collects it, carries it out, and hands back the reply. The server never
+//    touches the data itself; it only relays the command text and the reply, then deletes them.
+//
+//      GET|POST /v1/agent/:key/run            agent: send a command, wait for the reply
+//      GET      /v1/agent/:key/result?id=     agent: fetch the reply to a queued command
+//      GET|PUT|DELETE /v1/docs/:id/agent      device: is remote control on / turn it on / off
+//      GET      /v1/docs/:id/inbox?wait=      device: wait for commands (long poll)
+//      POST     /v1/docs/:id/inbox/results    device: hand back replies
+//
+// Device routes carry "Authorization: Bearer <token>" and are limited to the app's own origins.
 
 const ORIGINS = new Set(['https://solussapientia.github.io', 'http://localhost:4174', 'http://127.0.0.1:4174']);
-const MAX_BODY = 1_900_000; // D1 holds at most 2 MB in one value
-const MAX_DOCS = 50;        // this is a personal server; refuse to become a public dumping ground
+const MAX_BODY = 1_900_000;   // D1 holds at most 2 MB in one value
+const MAX_DOCS = 50;          // this is a personal server; refuse to become a public dumping ground
+const MAX_COMMAND = 20_000;   // characters in one command
+const MAX_QUEUE = 100;        // commands waiting for a device
+const CLAIM_TTL = 120_000;    // a collected command that got no reply is offered again after this
+const KEEP_DONE = 10 * 60_000;      // replies are kept this long, so a retry with the same rid gets the same answer
+const KEEP_QUEUED = 24 * 3600_000;  // commands nobody collected are dropped after a day
+const STEP = 700;             // how often a waiting request looks again (stays under 50 queries per request)
 
 const sha256 = async (text) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, Number.isFinite(n) ? n : lo));
 
+/* ---------- the agent's side ---------- */
+const AGENT_HEADERS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Cache-Control': 'no-store', 'Content-Type': 'application/json; charset=utf-8' };
+const agentReply = (status, body) => new Response(JSON.stringify(body, null, 2), { status, headers: AGENT_HEADERS });
+const RESERVED = ['do', 'cmd', 'rid', 'wait'];
+
+function queuedReply(id) {
+  return agentReply(202, {
+    ok: false, queued: true, id,
+    error: { code: 'queued', message: 'No Life OS device answered in time, so the command is waiting in the queue. It will be carried out as soon as Life OS is open on one of the owner\'s devices. Do not send it again; ask for the outcome later with /result?id=' + id + '.' },
+  });
+}
+const doneReply = (row) => { try { return agentReply(200, JSON.parse(row.result)); } catch { return agentReply(200, { ok: false, error: { code: 'internal_error', message: 'The reply could not be read.' } }); } };
+
+async function waitForReply(db, id, seconds) {
+  const until = Date.now() + seconds * 1000;
+  for (;;) {
+    const row = await db.prepare('SELECT status, result FROM commands WHERE id = ?').bind(id).first();
+    if (!row) return agentReply(410, { ok: false, error: { code: 'expired', message: 'That command is no longer in the queue.' } });
+    if (row.status === 'done') return doneReply(row);
+    if (Date.now() + STEP > until) return queuedReply(id);
+    await sleep(STEP);
+  }
+}
+
+async function agent(request, env, url, key, action) {
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: AGENT_HEADERS });
+  const db = env.DB;
+  const owner = await db.prepare('SELECT doc_id FROM agents WHERE key_hash = ?').bind(await sha256(key)).first();
+  if (!owner) return agentReply(404, { ok: false, error: { code: 'wrong_key', message: 'This Life OS agent address is not valid any more. Ask the owner for the current one from the Agent page in Life OS.' } });
+  const doc = owner.doc_id;
+  const q = url.searchParams;
+  const wait = clamp(Number(q.get('wait') ?? 15), 0, 20);
+
+  if (action === 'result') {
+    const row = await db.prepare('SELECT id FROM commands WHERE id = ? AND doc_id = ?').bind(Number(q.get('id')) || 0, doc).first();
+    if (!row) return agentReply(404, { ok: false, error: { code: 'not_found', message: 'There is no queued command with that id. Replies are kept for ten minutes.' } });
+    return waitForReply(db, row.id, wait);
+  }
+
+  // Read the command: a POST body (JSON or short form), ?cmd=<json>, or ?do=<name>&param=value…
+  let input = '';
+  if (request.method === 'POST') input = (await request.text()).trim();
+  else if (q.get('cmd')) input = q.get('cmd');
+  else if (q.get('do')) {
+    const o = { do: q.get('do') };
+    for (const [k, v] of q) if (!RESERVED.includes(k)) o[k] = v;
+    input = JSON.stringify(o);
+  }
+  if (!input) {
+    return agentReply(200, {
+      ok: true, message: 'This is the Life OS remote API. Send a command with ?do=<command>&<parameter>=<value>, or POST a JSON command. Try ?do=help for the list of commands, or ?do=status for today.',
+      examples: ['?do=status', '?do=tasks.add&title=Call+the+bank&due=tomorrow', 'POST {"do": "food.log", "name": "Greek yogurt", "calories": 150}'],
+    });
+  }
+  if (input.length > MAX_COMMAND) return agentReply(413, { ok: false, error: { code: 'too_big', message: 'That command is too long.' } });
+
+  const now = Date.now();
+  const rid = (q.get('rid') || '').slice(0, 80) || null;
+  if (rid) {
+    // The same rid twice means a retry: answer with the first attempt instead of doing it again.
+    const seen = await db.prepare('SELECT id FROM commands WHERE doc_id = ? AND rid = ?').bind(doc, rid).first();
+    if (seen) return waitForReply(db, seen.id, wait);
+  }
+  await db.prepare('DELETE FROM commands WHERE (status = \'done\' AND created_at < ?) OR created_at < ?').bind(now - KEEP_DONE, now - KEEP_QUEUED).run();
+  const { n } = await db.prepare('SELECT COUNT(*) AS n FROM commands WHERE doc_id = ? AND status != \'done\'').bind(doc).first();
+  if (n >= MAX_QUEUE) return agentReply(429, { ok: false, error: { code: 'queue_full', message: 'Too many commands are waiting for a Life OS device. Try again once Life OS has been opened.' } });
+  const made = await db.prepare('INSERT INTO commands (doc_id, rid, input, status, created_at) VALUES (?, ?, ?, \'new\', ?) RETURNING id').bind(doc, rid, input, now).first();
+  return waitForReply(db, made.id, wait);
+}
+
+/* ---------- the devices' side ---------- */
 export default {
   async fetch(request, env) {
+    const url = new URL(request.url);
+    try {
+      const forAgent = url.pathname.match(/^\/v1\/agent\/([a-z0-9]{24,64})(?:\/(run|result))?\/?$/);
+      if (forAgent) return await agent(request, env, url, forAgent[1], forAgent[2] || 'run');
+    } catch (e) {
+      return agentReply(500, { ok: false, error: { code: 'server_error', message: 'The Life OS relay had a problem. Try again in a moment.' } });
+    }
+
     const origin = request.headers.get('Origin');
     const cors = {
       'Access-Control-Allow-Origin': origin && ORIGINS.has(origin) ? origin : 'https://solussapientia.github.io',
-      'Access-Control-Allow-Methods': 'GET, PUT, DELETE, OPTIONS',
+      'Access-Control-Allow-Methods': 'GET, PUT, POST, DELETE, OPTIONS',
       'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Have, X-Base',
       'Access-Control-Expose-Headers': 'X-Version',
       'Access-Control-Max-Age': '86400',
@@ -29,32 +128,81 @@ export default {
     };
     const reply = (status, body = null, extra = {}) => new Response(body, { status, headers: { ...cors, ...extra } });
     const say = (status, error, extra) => reply(status, JSON.stringify({ error }), { 'Content-Type': 'application/json', ...extra });
+    const json = (status, value) => reply(status, JSON.stringify(value), { 'Content-Type': 'application/json' });
 
     try {
       if (origin && !ORIGINS.has(origin)) return say(403, 'origin not allowed');
       if (request.method === 'OPTIONS') return reply(204);
-
-      const url = new URL(request.url);
       if (url.pathname === '/') return reply(200, 'Life OS sync server', { 'Content-Type': 'text/plain' });
-      const match = url.pathname.match(/^\/v1\/docs\/([0-9a-f]{32})$/);
+
+      const match = url.pathname.match(/^\/v1\/docs\/([0-9a-f]{32})(\/agent|\/inbox|\/inbox\/results)?$/);
       if (!match) return say(404, 'not found');
-      const id = match[1];
+      const id = match[1], part = match[2] || '';
       const token = (request.headers.get('Authorization') || '').match(/^Bearer ([0-9a-f]{64})$/)?.[1];
       if (!token) return say(401, 'missing token');
       const hash = await sha256(token);
-      const row = await env.DB.prepare('SELECT version, token_hash FROM docs WHERE id = ?').bind(id).first();
+      const db = env.DB;
+      const row = await db.prepare('SELECT version, token_hash FROM docs WHERE id = ?').bind(id).first();
       if (row && row.token_hash !== hash) return say(403, 'wrong token');
+      const method = request.method;
 
-      if (request.method === 'GET') {
+      /* --- remote control for an agent --- */
+      if (part) {
+        if (!row) return say(404, 'no such document');
+        if (part === '/agent') {
+          if (method === 'GET') {
+            const a = await db.prepare('SELECT created_at FROM agents WHERE doc_id = ?').bind(id).first();
+            return json(200, { enabled: !!a });
+          }
+          if (method === 'PUT') {
+            const body = await request.json().catch(() => null);
+            if (!body || !/^[0-9a-f]{64}$/.test(body.hash || '')) return say(400, 'hash must be a SHA-256 in hex');
+            await db.batch([
+              db.prepare('DELETE FROM agents WHERE doc_id = ?').bind(id),
+              db.prepare('INSERT INTO agents (key_hash, doc_id, created_at) VALUES (?, ?, ?)').bind(body.hash, id, Date.now()),
+            ]);
+            return reply(204);
+          }
+          if (method === 'DELETE') {
+            await db.batch([db.prepare('DELETE FROM agents WHERE doc_id = ?').bind(id), db.prepare('DELETE FROM commands WHERE doc_id = ?').bind(id)]);
+            return reply(204);
+          }
+          return say(405, 'method not allowed');
+        }
+        if (part === '/inbox' && method === 'GET') {
+          // Hold the request open until a command arrives, so the device hears about it at once.
+          const until = Date.now() + clamp(Number(url.searchParams.get('wait') ?? 20), 0, 25) * 1000;
+          for (;;) {
+            const now = Date.now();
+            const got = await db.prepare(`UPDATE commands SET status = 'claimed', claimed_at = ?1
+              WHERE id IN (SELECT id FROM commands WHERE doc_id = ?2 AND (status = 'new' OR (status = 'claimed' AND claimed_at < ?3)) ORDER BY id LIMIT 20)
+              RETURNING id, input`).bind(now, id, now - CLAIM_TTL).all();
+            if (got.results.length) return json(200, got.results);
+            if (Date.now() + STEP > until) return reply(204);
+            await sleep(STEP);
+          }
+        }
+        if (part === '/inbox/results' && method === 'POST') {
+          const items = await request.json().catch(() => null);
+          if (!Array.isArray(items) || items.length > 50) return say(400, 'expected a list of results');
+          const good = items.filter((x) => Number.isInteger(x?.id) && typeof x.result === 'string' && x.result.length <= MAX_BODY);
+          if (good.length) await db.batch(good.map((x) => db.prepare('UPDATE commands SET status = \'done\', result = ? WHERE id = ? AND doc_id = ?').bind(x.result, x.id, id)));
+          return reply(204);
+        }
+        return say(405, 'method not allowed');
+      }
+
+      /* --- the synced document --- */
+      if (method === 'GET') {
         if (!row) return say(404, 'no such document');
         const version = { 'X-Version': String(row.version) };
         if (request.headers.get('X-Have') === String(row.version)) return reply(204, null, version);
-        const full = await env.DB.prepare('SELECT version, body FROM docs WHERE id = ?').bind(id).first();
+        const full = await db.prepare('SELECT version, body FROM docs WHERE id = ?').bind(id).first();
         if (!full) return say(404, 'no such document');
         return reply(200, full.body, { 'X-Version': String(full.version), 'Content-Type': 'text/plain' });
       }
 
-      if (request.method === 'PUT') {
+      if (method === 'PUT') {
         const base = Number(request.headers.get('X-Base'));
         if (!Number.isInteger(base) || base < 0) return say(400, 'X-Base must be a version number');
         const body = await request.text();
@@ -63,21 +211,25 @@ export default {
         const now = Date.now();
         if (!row) {
           if (base !== 0) return say(404, 'no such document');
-          const { n } = await env.DB.prepare('SELECT COUNT(*) AS n FROM docs').first();
+          const { n } = await db.prepare('SELECT COUNT(*) AS n FROM docs').first();
           if (n >= MAX_DOCS) return say(507, 'server is full');
-          const made = await env.DB.prepare('INSERT INTO docs (id, token_hash, version, body, updated_at) VALUES (?, ?, 1, ?, ?) ON CONFLICT(id) DO NOTHING').bind(id, hash, body, now).run();
+          const made = await db.prepare('INSERT INTO docs (id, token_hash, version, body, updated_at) VALUES (?, ?, 1, ?, ?) ON CONFLICT(id) DO NOTHING').bind(id, hash, body, now).run();
           if (made.meta.changes === 1) return reply(200, null, { 'X-Version': '1' });
         } else {
           // Only saves if nobody else saved since this device last looked.
-          const saved = await env.DB.prepare('UPDATE docs SET body = ?, version = version + 1, updated_at = ? WHERE id = ? AND token_hash = ? AND version = ?').bind(body, now, id, hash, base).run();
+          const saved = await db.prepare('UPDATE docs SET body = ?, version = version + 1, updated_at = ? WHERE id = ? AND token_hash = ? AND version = ?').bind(body, now, id, hash, base).run();
           if (saved.meta.changes === 1) return reply(200, null, { 'X-Version': String(base + 1) });
         }
-        const current = await env.DB.prepare('SELECT version FROM docs WHERE id = ?').bind(id).first();
+        const current = await db.prepare('SELECT version FROM docs WHERE id = ?').bind(id).first();
         return say(412, 'someone saved first', { 'X-Version': String(current?.version ?? 0) });
       }
 
-      if (request.method === 'DELETE') {
-        await env.DB.prepare('DELETE FROM docs WHERE id = ? AND token_hash = ?').bind(id, hash).run();
+      if (method === 'DELETE') {
+        await db.batch([
+          db.prepare('DELETE FROM docs WHERE id = ? AND token_hash = ?').bind(id, hash),
+          db.prepare('DELETE FROM agents WHERE doc_id = ?').bind(id),
+          db.prepare('DELETE FROM commands WHERE doc_id = ?').bind(id),
+        ]);
         return reply(204);
       }
       return say(405, 'method not allowed');

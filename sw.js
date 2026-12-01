@@ -1,6 +1,6 @@
 // Life OS service worker: the app shell is cached so launches are instant and work offline.
 // Bump VERSION whenever files change so installed copies pick up the update.
-const VERSION = 'lifeos-v5';
+const VERSION = 'lifeos-v6';
 const SHELL = [
   './',
   'index.html',
@@ -21,6 +21,7 @@ const SHELL = [
   'js/views/agent.js',
   'js/agent/engine.js',
   'js/agent/commands.js',
+  'js/agent/remote.js',
   'js/sync/sync.js',
   'js/sync/replica.js',
   'js/sync/merge.js',
