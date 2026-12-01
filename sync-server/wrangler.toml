@@ -1,0 +1,9 @@
+name = "life-os-sync"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "life-os-sync"
+database_id = "526df576-ce77-498a-b54f-e1b1613fcc1a"

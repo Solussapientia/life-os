@@ -355,6 +355,29 @@ details.ref > p { margin: 8px 0 10px; }
   .ref-cmd .usage { grid-column: 1; }
 }
 
+/* ---------- sync ---------- */
+.pill { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 11px; border-radius: 13px; background: var(--surface-2); color: var(--muted); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
+.pill.ok { color: var(--green); background: color-mix(in srgb, var(--green) 13%, transparent); }
+.pill.ok::before { background: var(--green); }
+.pill.busy::before { background: var(--accent); animation: pulse 1s infinite alternate; }
+.pill.warn { color: var(--amber); background: color-mix(in srgb, var(--amber) 14%, transparent); }
+.pill.warn::before { background: var(--amber); }
+.pill.bad { color: var(--rose); background: color-mix(in srgb, var(--rose) 14%, transparent); }
+.pill.bad::before { background: var(--rose); }
+.sync-card > .muted { margin-bottom: 14px; font-size: 14px; }
+.sync-card .keybox { margin-top: 0; }
+.callout.warn { margin: 0 0 14px; background: color-mix(in srgb, var(--amber) 13%, transparent); }
+.callout.warn .ic { color: var(--amber); }
+.sync-ind { position: relative; }
+.sync-ind[hidden] { display: none; }
+.sync-ind i { position: absolute; right: 8px; top: 9px; width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 2px var(--bg); transition: background-color .3s; }
+.sync-ind[data-state="syncing"] i { background: var(--accent); animation: pulse 1s infinite alternate; }
+.sync-ind[data-state="offline"] i { background: var(--amber); }
+.sync-ind[data-state="error"] i { background: var(--rose); }
+@container (max-width: 639px) { .sync-card .keybox > .muted { flex-basis: 100%; } .sync-card .keybox code { white-space: nowrap; } }
+@media (max-width: 900px) { .sync-ind i { box-shadow: 0 0 0 2px var(--chrome); right: 10px; top: 11px; } }
+
 /* ---------- finances ---------- */
 .stack { display: grid; gap: 14px; }
 .card.fill { display: flex; flex-direction: column; }
@@ -572,6 +595,7 @@ button.link { cursor: pointer; }
 @keyframes ringIn { from { stroke-dashoffset: var(--c); } }
 @keyframes meterIn { from { transform: scaleX(0); } }
 @keyframes grow { from { transform: scaleY(0); } }
+@keyframes pulse { from { opacity: 1; } to { opacity: .35; } }
 @keyframes wipe { from { clip-path: inset(-10% 100% -10% -2%); } to { clip-path: inset(-10% -2% -10% -2%); } }
 @keyframes fadeIn { from { opacity: 0; } }
 @keyframes pop { 0% { transform: scale(.78); } 55% { transform: scale(1.14); } 100% { transform: scale(1); } }

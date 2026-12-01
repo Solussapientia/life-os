@@ -1,6 +1,7 @@
 // The Agent page: connect an AI agent, try commands by hand, see what the agent did, and read the reference.
 import { emit } from '../store.js';
-import { esc, icon, toast, haptic, $ } from '../ui.js';
+import { esc, icon, toast, haptic, $, copyText as copy } from '../ui.js';
+import { syncInfo } from '../sync/sync.js';
 import { run, access, setAccess, newKey, activity, clearActivity, canUndo, spec, guide, VERSION } from '../agent/engine.js';
 
 export const BASE = location.origin + location.pathname.replace(/index\.html$/, '');
@@ -35,19 +36,6 @@ const replyCard = (e, open) => `<div class="reply ${e.result.ok ? 'ok' : 'err'}"
   <details ${open ? 'open' : ''}><summary>Reply as JSON</summary><pre class="json">${esc(json(e.result))}</pre></details>
 </div>`;
 
-async function copy(text, done) {
-  try { await navigator.clipboard.writeText(text); }
-  catch {
-    const ta = Object.assign(document.createElement('textarea'), { value: text });
-    ta.style.cssText = 'position:fixed;opacity:0';
-    document.body.appendChild(ta); ta.select();
-    try { document.execCommand('copy'); } catch {}
-    ta.remove();
-  }
-  haptic();
-  toast(done);
-}
-
 export default {
   title: () => 'Agent',
 
@@ -77,7 +65,9 @@ export default {
             <button class="btn primary" data-action="agent-copy-guide">${icon('copy')}<span>Copy agent guide</span></button>
             <a class="btn soft" href="agent.md" target="_blank" rel="noopener">${icon('note')}<span>Open guide</span></a>
           </div>
-          <p class="callout">${icon('clock')}<span>Commands change the data in <b>this browser</b>. Life OS on your phone keeps its own separate copy.</span></p>
+          <p class="callout">${icon('cloud')}<span>${syncInfo().on
+            ? 'Sync is on: what your agent does here reaches your other devices within a few seconds.'
+            : 'Commands change the data in <b>this browser</b>. To see them on your phone too, turn on sync in <a class="link inline" href="#/settings">Settings</a>.'}</span></p>
         </section>
 
         <section class="card c-6">

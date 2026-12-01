@@ -1,10 +1,69 @@
-import { state, update, replaceState, flush, dateKey, unit, fromKg, toKg } from '../store.js';
-import { esc, icon, toast, confirmSheet, seg } from '../ui.js';
+import { state, update, emit, replaceState, flush, dateKey, unit, fromKg, toKg } from '../store.js';
+import { esc, icon, toast, confirmSheet, seg, openSheet, closeSheet, invalid, copyText, $ } from '../ui.js';
+import { syncInfo, startSync, joinSync, stopSync, syncNow, hasData } from '../sync/sync.js';
 
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
 const CURRENCIES = ['USD', 'EUR', 'GBP', 'CAD', 'AUD', 'JPY', 'INR', 'CHF', 'MXN', 'BRL', 'AED', 'SGD'];
+
+let showCode = false;
+const fmtSynced = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+const PILL = { ok: ['ok', 'Synced'], syncing: ['busy', 'Syncing…'], offline: ['warn', 'Offline, will retry'], error: ['bad', 'Problem'], off: ['off', 'Off'] };
+
+function syncCard() {
+  const i = syncInfo();
+  const [cls, label] = PILL[i.state] || PILL.off;
+  if (!i.on) {
+    return `<section class="card c-12 sync-card" data-key="sync">
+      <header class="card-head"><h3>Sync across devices</h3><span class="pill off">Off</span></header>
+      <p class="muted">Keep your computer, your phone and your AI agent on the same data. Everything is encrypted on this device before it is sent, with a sync code only you have.</p>
+      ${i.error ? `<p class="callout warn">${icon('cloud')}<span>${esc(i.error)}</span></p>` : ''}
+      <div class="btn-row wrap">
+        <button class="btn primary" data-action="sync-start">${icon('cloud')}<span>Turn on sync</span></button>
+        <button class="btn soft" data-action="sync-join">I have a code</button>
+      </div>
+    </section>`;
+  }
+  return `<section class="card c-12 sync-card" data-key="sync">
+    <header class="card-head"><h3>Sync across devices</h3><span class="pill ${cls}">${label}</span></header>
+    <p class="muted">${i.last ? `Last synced at ${esc(fmtSynced.format(i.last))}` : 'Not synced yet'}${i.pending ? ' · changes waiting to send' : ''}${i.state === 'error' && i.error ? ` · ${esc(i.error)}` : ''}</p>
+    <div class="keybox"><span class="muted">Sync code</span><code id="sync-code">${showCode ? esc(i.code) : '•••••-•••••-•••••-•••••'}</code>
+      <button class="btn soft sm" data-action="sync-show">${showCode ? 'Hide' : 'Show'}</button>
+      <button class="btn soft sm" data-action="sync-copy" aria-label="Copy sync code">${icon('copy')}<span>Copy</span></button></div>
+    <p class="muted">To add a device, open Life OS there, go to Settings, choose "I have a code" and enter this code. Anyone with the code can read your data, so keep it private.</p>
+    <div class="btn-row wrap">
+      <button class="btn soft" data-action="sync-now">${icon('habits')}<span>Sync now</span></button>
+      <button class="btn ghost" data-action="sync-stop">Turn off on this device</button>
+      <button class="btn ghost" data-action="sync-delete">Delete the cloud copy</button>
+    </div>
+  </section>`;
+}
+
+function joinSheet() {
+  const mine = hasData();
+  let busy = false;
+  openSheet({
+    title: 'Join sync',
+    submit: 'Connect',
+    body: `
+      <p class="sheet-text">Enter the sync code shown in Settings on a device that already has sync turned on.</p>
+      <label class="field"><span>Sync code</span>
+        <input name="code" class="mono" placeholder="xxxxx-xxxxx-xxxxx-xxxxx" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" data-autofocus></label>
+      ${mine ? `<div class="field"><span>This device already has data</span>${seg('mode', [['merge', 'Combine both'], ['replace', 'Replace this device']], 'merge')}</div>
+        <p class="muted">"Combine both" keeps what is here and adds it to the synced data. "Replace this device" discards what is here and uses the synced data only.</p>` : ''}`,
+    onSubmit(d, form) {
+      if (busy) return false;
+      busy = true;
+      const button = $('button[type="submit"]', form);
+      button.textContent = 'Connecting…';
+      joinSync(d.code, d.mode === 'replace' ? 'replace' : 'merge')
+        .then(() => { closeSheet(); toast('Sync is on for this device'); emit(); })
+        .catch((e) => { busy = false; button.textContent = 'Connect'; toast(e.message || 'Could not connect.'); invalid(form, 'code'); });
+      return false; // stay open until the server answers
+    },
+  });
+}
 
 const numField = (label, name, unit) => `<label class="field"><span>${label}</span>
   <input name="${name}" value="${esc(state.settings[name])}" inputmode="numeric" pattern="[0-9]*" data-change="setting-num"><em>${unit}</em></label>`;
@@ -36,6 +95,8 @@ export default {
           </div>
         </section>
 
+        ${syncCard()}
+
         <section class="card c-6">
           <header class="card-head"><h3>${installed ? 'Installed' : 'Add to Home Screen'}</h3></header>
           ${installed
@@ -48,7 +109,7 @@ export default {
 
         <section class="card c-6">
           <header class="card-head"><h3>Your data</h3></header>
-          <p class="muted">Everything is stored privately on this device. Export a backup to move it to another device or keep it safe.</p>
+          <p class="muted">Everything is stored on this device${syncInfo().on ? ', with an encrypted copy kept in sync' : ''}. Export a backup to keep a copy of your own.</p>
           <div class="btn-row wrap">
             <button class="btn soft" data-action="data-export">${icon('download')}<span>Export backup</span></button>
             <label class="btn soft">${icon('upload')}<span>Import backup</span><input type="file" accept="application/json,.json" hidden data-change="data-import"></label>
@@ -56,10 +117,33 @@ export default {
           </div>
         </section>
       </div>
-      <p class="foot-note">Life OS · your data never leaves this device</p>`;
+      <p class="foot-note">Life OS · ${syncInfo().on ? 'your data is encrypted before it leaves this device' : 'your data never leaves this device'}</p>`;
   },
 
   actions: {
+    async 'sync-start'(el) {
+      el.disabled = true;
+      await startSync();
+      showCode = true;
+      toast(syncInfo().state === 'ok' ? 'Sync is on' : 'Sync is on. It will connect when you are online.');
+      emit();
+    },
+    'sync-join': joinSheet,
+    'sync-show'() { showCode = !showCode; emit(); },
+    'sync-copy': () => copyText(syncInfo().code, 'Sync code copied'),
+    'sync-now'() { syncNow().then(() => toast('Everything is up to date')).catch((e) => toast(e.message && !/fetch/i.test(e.message) ? e.message : 'Could not reach the sync server. It will retry.')); },
+    async 'sync-stop'() {
+      if (!(await confirmSheet({ title: 'Turn off sync here?', message: 'This device keeps its data but stops sending and receiving changes. Your other devices carry on syncing.', confirm: 'Turn off' }))) return;
+      await stopSync();
+      showCode = false;
+      toast('Sync is off on this device');
+      emit();
+    },
+    async 'sync-delete'() {
+      if (!(await confirmSheet({ title: 'Delete the cloud copy?', message: 'This removes the encrypted copy from the sync server and turns sync off here. Every device keeps the data it already has, but they stop syncing.', confirm: 'Delete' }))) return;
+      try { await stopSync({ cloud: true }); showCode = false; toast('Cloud copy deleted'); } catch (e) { toast(e.message); }
+      emit();
+    },
     'data-export'() {
       flush();
       const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
@@ -69,7 +153,9 @@ export default {
       toast('Backup exported');
     },
     async 'data-reset'() {
-      if (await confirmSheet({ title: 'Erase everything?', message: 'This permanently deletes all tasks, food logs, weigh-ins, habits, finances, businesses and notes on this device. It cannot be undone.', confirm: 'Erase' })) {
+      const synced = syncInfo().on;
+      if (await confirmSheet({ title: 'Erase everything?', message: `This permanently deletes all tasks, food logs, weigh-ins, habits, finances, businesses and notes on this device. It cannot be undone.${synced ? ' Sync is turned off here first, so your other devices keep their data.' : ''}`, confirm: 'Erase' })) {
+        if (synced) await stopSync();
         replaceState(null);
         toast('All data erased');
       }
@@ -96,7 +182,7 @@ export default {
       try {
         const data = JSON.parse(await file.text());
         if (!data || typeof data !== 'object' || !Array.isArray(data.tasks)) throw new Error('Not a Life OS backup');
-        if (!(await confirmSheet({ title: 'Replace current data?', message: 'Importing this backup replaces everything currently stored on this device.', confirm: 'Import' }))) return;
+        if (!(await confirmSheet({ title: 'Replace current data?', message: `Importing this backup replaces everything currently stored on this device${syncInfo().on ? ', and on every device you sync with' : ''}.`, confirm: 'Import' }))) return;
         replaceState(data);
         toast('Backup imported');
       } catch {

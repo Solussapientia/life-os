@@ -12,6 +12,7 @@ import settings from './views/settings.js';
 import weight from './views/weight.js';
 import agent, { noteReply, BASE } from './views/agent.js';
 import { run, runLink, install, onResult } from './agent/engine.js';
+import { initSync, onSync, syncInfo } from './sync/sync.js';
 
 const routes = { '': dashboard, tasks, nutrition, habits, finances, business, notes, agent, settings };
 const views = [...Object.values(routes), weight];
@@ -43,6 +44,7 @@ setHTML($('#app'), `
         <button class="icon-btn menu-btn" data-action="menu" aria-label="Menu" aria-controls="sidebar">${icon('menu')}</button>
         <h1 id="title">Dashboard</h1>
         <span class="top-date" id="top-date"></span>
+        <a class="icon-btn sync-ind" id="sync-ind" href="#/settings" hidden>${icon('cloud')}<i></i></a>
         <button class="icon-btn" data-action="theme-toggle" aria-label="Switch light or dark" id="theme-btn"></button>
       </header>
       <main class="scroll" id="scroll"><div class="view" id="view"></div></main>
@@ -163,6 +165,20 @@ on(() => {
 });
 
 addEventListener('hashchange', navigate);
+
+/* ---------- sync ---------- */
+const SYNC_LABEL = { ok: 'Synced', syncing: 'Syncing', offline: 'Sync is offline and will retry', error: 'Sync has a problem', off: 'Sync is off' };
+function showSync() {
+  const i = syncInfo();
+  const el = $('#sync-ind');
+  el.hidden = !i.on;
+  el.dataset.state = i.state;
+  el.setAttribute('aria-label', SYNC_LABEL[i.state] || 'Sync');
+  el.title = SYNC_LABEL[i.state] || 'Sync';
+}
+onSync(() => { showSync(); if (route.name === 'settings' || route.name === 'agent') emit(); });
+initSync();
+showSync();
 
 /* ---------- agent API ---------- */
 install(BASE);

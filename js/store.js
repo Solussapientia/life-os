@@ -58,12 +58,20 @@ const save = () => { dirty = true; clearTimeout(saveTimer); saveTimer = setTimeo
 
 const subs = new Set();
 export const on = (fn) => subs.add(fn);
+
+// Told about every change to the data before it is drawn: fn('local') when this tab
+// changed it, fn('adopted') when it was replaced by another tab or by sync.
+const commitHooks = new Set();
+export const onCommit = (fn) => commitHooks.add(fn);
+const committed = (kind) => { for (const fn of commitHooks) { try { fn(kind); } catch (e) { console.error(e); } } };
+export const freshState = () => fresh();
 let emitTimer;
 export function emit() { clearTimeout(emitTimer); subs.forEach((fn) => fn()); }
 
 /** Change state. `delay` holds the re-render back so an in-place animation can finish first. */
 export function update(fn, delay = 0) {
   fn(state);
+  committed('local');
   save();
   clearTimeout(emitTimer);
   if (delay) emitTimer = setTimeout(emit, delay);
@@ -78,6 +86,16 @@ function adopt(next) {
 
 export function replaceState(next) {
   adopt(next);
+  committed('local');
+  dirty = true;
+  flush();
+  emit();
+}
+
+/** Take data that arrived from sync. It is saved and drawn, but not treated as a new local edit. */
+export function applySynced(next) {
+  adopt(next);
+  committed('adopted');
   dirty = true;
   flush();
   emit();
@@ -88,6 +106,7 @@ if (typeof addEventListener === 'function') {
   addEventListener('storage', (e) => {
     if (e.key !== KEY) return;
     try { adopt(e.newValue ? JSON.parse(e.newValue) : null); } catch { return; }
+    committed('adopted');
     dirty = false;
     clearTimeout(saveTimer);
     emit();
