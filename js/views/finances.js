@@ -6,6 +6,7 @@ import { esc, icon, clamp, openSheet, invalid, haptic, seg, empty, $ } from '../
 const OUT = [['housing', 'Housing'], ['food', 'Food & dining'], ['transport', 'Transport'], ['bills', 'Bills & utilities'], ['health', 'Health'],
   ['shopping', 'Shopping'], ['fun', 'Entertainment'], ['travel', 'Travel'], ['other', 'Other']];
 const IN = [['salary', 'Salary'], ['business', 'Business'], ['investments', 'Investments'], ['gift', 'Gifts'], ['other', 'Other']];
+export const MONEY_CATS = { out: OUT, in: IN };
 const cats = (type) => (type === 'in' ? IN : OUT);
 const catLabel = (t) => cats(t.type).find((c) => c[0] === t.cat)?.[1] || 'Other';
 const amount = (v) => Math.max(0, parseFloat(String(v).replace(/[^0-9.,]/g, '').replace(',', '.')) || 0);

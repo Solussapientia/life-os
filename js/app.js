@@ -1,6 +1,6 @@
 // Life OS shell: sidebar, routing, rendering loop, theme, install plumbing.
-import { state, update, on, flush, dateKey, dueTasks } from './store.js';
-import { esc, icon, $, patch, setHTML, haptic, openSheet } from './ui.js';
+import { state, update, on, emit, flush, dateKey, dueTasks } from './store.js';
+import { esc, icon, $, patch, setHTML, haptic, openSheet, toast } from './ui.js';
 import dashboard from './views/dashboard.js';
 import tasks from './views/tasks.js';
 import nutrition from './views/nutrition.js';
@@ -10,8 +10,10 @@ import notes from './views/notes.js';
 import finances from './views/finances.js';
 import settings from './views/settings.js';
 import weight from './views/weight.js';
+import agent, { noteReply, BASE } from './views/agent.js';
+import { run, runLink, install, onResult } from './agent/engine.js';
 
-const routes = { '': dashboard, tasks, nutrition, habits, finances, business, notes, settings };
+const routes = { '': dashboard, tasks, nutrition, habits, finances, business, notes, agent, settings };
 const views = [...Object.values(routes), weight];
 const actions = Object.assign({}, ...views.map((v) => v.actions));
 const forms = Object.assign({}, ...views.map((v) => v.forms));
@@ -21,6 +23,7 @@ const NAV = [
   ['Overview', [['', 'Dashboard', 'grid']]],
   ['Life', [['tasks', 'Tasks', 'tasks'], ['nutrition', 'Nutrition', 'food'], ['habits', 'Habits', 'habits'], ['finances', 'Finances', 'wallet'], ['notes', 'Notes', 'note']]],
   ['Work', [['business', 'Businesses', 'briefcase']]],
+  ['Assistant', [['agent', 'Agent', 'terminal']]],
 ];
 
 const mobile = matchMedia('(max-width: 900px)');
@@ -116,11 +119,31 @@ function renderView(enter) {
   } else patch(viewEl, html);
   const title = route.view.title(route.params);
   $('#title').textContent = title;
-  document.title = route.name ? `${title} · Life OS` : 'Life OS';
+  document.title = linkTitle || (route.name ? `${title} · Life OS` : 'Life OS');
 }
+
+const PAGES = { dashboard: '#/', tasks: '#/tasks', nutrition: '#/nutrition', habits: '#/habits', finances: '#/finances', notes: '#/notes', businesses: '#/business', business: '#/business', settings: '#/settings' };
+
+let linkTitle = '';   // after a link command, the tab title carries the reply so an agent can read it
 
 function navigate() {
   route = parseRoute();
+  linkTitle = '';
+  // A link such as #/agent?key=…&do=tasks.add&title=… carries a command for the agent API.
+  const query = location.hash.split('?')[1];
+  let linked = null;
+  if (route.name === 'agent' && query) {
+    const { result, then } = runLink(query);
+    linked = result;
+    // Drop the command from the address so a reload or the Back button cannot repeat it.
+    history.replaceState(null, '', location.pathname + location.search + '#/agent');
+    if (result.ok && then && PAGES[then]) {
+      toast(`Agent: ${result.message}`, { action: 'Undo', onAction: () => run('undo', { source: 'console' }) });
+      location.hash = PAGES[then];
+      return;
+    }
+  }
+  if (linked) linkTitle = `${linked.ok ? 'OK' : 'ERROR'}: ${linked.ok ? linked.message : linked.error.message} · Life OS`;
   renderView(true);
   renderNav();
   closeDrawer();
@@ -140,6 +163,19 @@ on(() => {
 });
 
 addEventListener('hashchange', navigate);
+
+/* ---------- agent API ---------- */
+install(BASE);
+onResult((result, { source }) => {
+  noteReply(result, source);
+  // Commands that arrive from outside the page get a visible confirmation, with a way back.
+  if (source !== 'console' && !(source === 'link' && route.name === 'agent')) {
+    const changed = result.undoable || result.results?.some((r) => r.undoable);
+    if (!result.ok) toast(`Agent: ${result.error?.message || result.message}`);
+    else if (changed) toast(`Agent: ${result.message}`, { action: 'Undo', onAction: () => run('undo', { source: 'console' }) });
+  }
+  emit();
+});
 
 /* ---------- drawer / sidebar ---------- */
 function openDrawer() { shell.classList.add('drawer-open'); haptic(6); }

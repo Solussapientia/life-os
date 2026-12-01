@@ -45,12 +45,16 @@ function load() {
 
 export const state = load();
 
-let saveTimer;
+// Only write when something changed here, so an idle tab never overwrites
+// newer data saved by another tab (for example one an AI agent is driving).
+let saveTimer, dirty = false;
 export function flush() {
   clearTimeout(saveTimer);
+  if (!dirty) return;
+  dirty = false;
   try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {}
 }
-const save = () => { clearTimeout(saveTimer); saveTimer = setTimeout(flush, 180); };
+const save = () => { dirty = true; clearTimeout(saveTimer); saveTimer = setTimeout(flush, 180); };
 
 const subs = new Set();
 export const on = (fn) => subs.add(fn);
@@ -66,12 +70,28 @@ export function update(fn, delay = 0) {
   else emit();
 }
 
-export function replaceState(next) {
+function adopt(next) {
   const s = next ? normalise(next) : fresh();
   for (const k of Object.keys(state)) delete state[k];
   Object.assign(state, s);
+}
+
+export function replaceState(next) {
+  adopt(next);
+  dirty = true;
   flush();
   emit();
+}
+
+// Another tab saved: take its data and redraw, so every open tab shows the same thing.
+if (typeof addEventListener === 'function') {
+  addEventListener('storage', (e) => {
+    if (e.key !== KEY) return;
+    try { adopt(e.newValue ? JSON.parse(e.newValue) : null); } catch { return; }
+    dirty = false;
+    clearTimeout(saveTimer);
+    emit();
+  });
 }
 
 export function removeWithUndo(listName, item, label) {
