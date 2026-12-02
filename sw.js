@@ -1,6 +1,6 @@
 // Life OS service worker: the app shell is cached so launches are instant and work offline.
 // Bump VERSION whenever files change so installed copies pick up the update.
-const VERSION = 'lifeos-v7';
+const VERSION = 'lifeos-v8';
 const SHELL = [
   './',
   'index.html',
