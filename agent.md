@@ -96,7 +96,7 @@ Failure (nothing was changed):
 { "ok": false, "command": "tasks.complete", "error": { "code": "ambiguous", "message": "2 open tasks match \"call\". Run the command again with the \"id\" of the one you mean.", "candidates": [{ "id": "…", "label": "Call the bank" }, { "id": "…", "label": "Call mum" }] } }
 ```
 
-Error codes: `unknown_command`, `missing_param`, `invalid_params`, `invalid_json`, `not_found`, `ambiguous`, `conflict`, `nothing_to_undo`, `links_off`, `wrong_key`, `queued`, `queue_full`, `internal_error`.
+Error codes: `unknown_command`, `missing_param`, `invalid_params`, `invalid_json`, `not_found`, `ambiguous`, `conflict`, `not_ready`, `nothing_to_undo`, `links_off`, `wrong_key`, `queued`, `queue_full`, `internal_error`.
 
 ## Rules to follow
 
@@ -139,7 +139,7 @@ Error codes: `unknown_command`, `missing_param`, `invalid_params`, `invalid_json
 
 ## Commands
 
-There are 73 commands. `help` lists them from inside the app, and `help command=<name>` explains one.
+There are 75 commands. `help` lists them from inside the app, and `help command=<name>` explains one.
 
 ### Overview
 
@@ -168,7 +168,7 @@ Return all Life OS data as JSON (read only). Useful for analysis or a backup.
 
 Show a page of the app so the person can see it.
 
-- `page` (enum, required): Page to open. One of: `dashboard`, `tasks`, `nutrition`, `habits`, `finances`, `notes`, `businesses`, `settings`, `agent`.
+- `page` (enum, required): Page to open. One of: `dashboard`, `tasks`, `nutrition`, `habits`, `finances`, `notes`, `businesses`, `clips`, `settings`, `agent`.
 - `business` (string): With page=businesses: open this business.
 
 #### `help` (read only)
@@ -795,6 +795,29 @@ Replace or add to the notes kept on a business.
 - `append` (boolean): true to add to the end instead of replacing. Default false.
 
 Also called: `business.notes`.
+
+### Clip stats
+
+Numbers for the clipping channels connected to Post for Me. They come from the last refresh of the Clip stats page on this device and are not fetched live, so check "updated".
+
+#### `clips.summary` (read only)
+
+Views, engagement and posting activity across every clipping channel, with a line per platform and per channel, and which channels need attention.
+
+- `days` (integer): Period in days, counted back from now: 7, 28 or 90. Use 0 for everything loaded. Default 7.
+- `platform` (string): Only this platform, for example tiktok, youtube or instagram.
+
+Also called: `clips.stats`, `clips.status`.
+
+#### `clips.top` (read only)
+
+The best performing clips by views.
+
+- `days` (integer): Period in days, counted back from now: 7, 28 or 90. Use 0 for everything loaded. Default 7.
+- `platform` (string): Only this platform, for example tiktok, youtube or instagram.
+- `limit` (integer): How many clips. Default 10.
+
+Also called: `clips.best`.
 
 ### Notes
 

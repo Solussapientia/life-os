@@ -26,8 +26,20 @@
 //
 //      POST /v1/auth/google   { id_token, nonce, adopt? } -> { code, email, name, picture, new }
 //
+// 4. Clip stats. A signed-in account can link its Post for Me API key. The key is kept here and
+//    never sent back to a browser. The routes below call Post for Me with it and return only
+//    what the Clip stats page shows: account names and post numbers, with access tokens removed.
+//
+//      GET    /v1/docs/:id/clips/status     -> { account, connected }
+//      PUT    /v1/docs/:id/clips/key        { key }   link a Post for Me key (checked first)
+//      DELETE /v1/docs/:id/clips/key
+//      GET    /v1/docs/:id/clips/accounts   -> connected social accounts
+//      GET    /v1/docs/:id/clips/feed?account=&cursor=   -> one page of an account's posts with numbers
+//      GET    /v1/docs/:id/clips/pipeline   -> scheduled / processing counts and recent failures
+//
 // Device routes carry "Authorization: Bearer <token>" and are limited to the app's own origins.
 import { verifyGoogleToken, googleKey, AuthError } from './google.js';
+import { normalizePost, sanitizeAccount } from './clips.js';
 
 const ORIGINS = new Set(['https://solussapientia.github.io', 'http://localhost:4174', 'http://127.0.0.1:4174']);
 const MAX_BODY = 1_900_000;   // D1 holds at most 2 MB in one value
@@ -49,6 +61,28 @@ function newCode() {
   return out;
 }
 const validCode = (c) => typeof c === 'string' && c.length === 20 && [...c].every((ch) => CODE_ALPHABET.includes(ch));
+/** The document id a sync code leads to. Must match deriveKeys() in js/sync/crypto.js. */
+async function docIdOf(code) {
+  const enc = new TextEncoder();
+  const base = await crypto.subtle.importKey('raw', enc.encode(code), 'HKDF', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: enc.encode('life-os-sync-v1'), info: enc.encode('document id') }, base, 128);
+  return [...new Uint8Array(bits)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+/** The Google account whose data lives in this document, or null. */
+async function accountFor(db, id) {
+  const { results } = await db.prepare('SELECT sub, code, doc_id, pfm_key FROM users').all();
+  for (const u of results) {
+    if (!u.doc_id) {
+      u.doc_id = await docIdOf(u.code);
+      await db.prepare('UPDATE users SET doc_id = ? WHERE sub = ?').bind(u.doc_id, u.sub).run();
+    }
+    if (u.doc_id === id) return u;
+  }
+  return null;
+}
+const PFM = 'https://api.postforme.dev';
+const pfm = (key, path) => fetch(PFM + path, { headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' } });
+
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, Number.isFinite(n) ? n : lo));
 
 /* ---------- the agent's side ---------- */
@@ -179,7 +213,7 @@ export default {
         return json(200, { code: user.code, email: who.email, name: who.name, picture: who.picture, new: isNew });
       }
 
-      const match = url.pathname.match(/^\/v1\/docs\/([0-9a-f]{32})(\/agent|\/inbox|\/inbox\/results)?$/);
+      const match = url.pathname.match(/^\/v1\/docs\/([0-9a-f]{32})(\/agent|\/inbox|\/inbox\/results|\/clips\/(?:status|key|accounts|feed|pipeline))?$/);
       if (!match) return say(404, 'not found');
       const id = match[1], part = match[2] || '';
       const token = (request.headers.get('Authorization') || '').match(/^Bearer ([0-9a-f]{64})$/)?.[1];
@@ -193,6 +227,65 @@ export default {
       /* --- remote control for an agent --- */
       if (part) {
         if (!row) return say(404, 'no such document');
+
+        /* --- clip stats (Post for Me) --- */
+        if (part.startsWith('/clips/')) {
+          const user = await accountFor(db, id);
+          const what = part.slice(7);
+          if (what === 'status') return json(200, { account: !!user, connected: !!user?.pfm_key });
+          if (!user) return say(403, 'sign in with Google to use clip stats');
+          if (what === 'key') {
+            if (method === 'DELETE') { await db.prepare('UPDATE users SET pfm_key = NULL WHERE sub = ?').bind(user.sub).run(); return reply(204); }
+            if (method !== 'PUT') return say(405, 'method not allowed');
+            const body = await request.json().catch(() => null);
+            const key = typeof body?.key === 'string' ? body.key.trim() : '';
+            if (key.length < 16 || key.length > 4000 || /\s/.test(key)) return say(400, 'that does not look like an API key');
+            const check = await pfm(key, '/v1/social-accounts?limit=1');
+            if (check.status === 401 || check.status === 403) return say(400, 'Post for Me rejected that key');
+            if (!check.ok) return say(502, `Post for Me answered ${check.status}`);
+            await db.prepare('UPDATE users SET pfm_key = ? WHERE sub = ?').bind(key, user.sub).run();
+            return reply(204);
+          }
+          if (method !== 'GET') return say(405, 'method not allowed');
+          if (!user.pfm_key) return say(404, 'Post for Me is not connected');
+          const upstream = (r) => (r.status === 401 || r.status === 403 ? say(401, 'Post for Me no longer accepts the saved key')
+            : r.status === 429 ? say(429, 'Post for Me is rate limiting; try again shortly') : say(502, `Post for Me answered ${r.status}`));
+
+          if (what === 'accounts') {
+            const accounts = [];
+            for (let offset = 0, page = 0; page < 6; page++) {
+              const r = await pfm(user.pfm_key, `/v1/social-accounts?limit=100&offset=${offset}`);
+              if (!r.ok) return upstream(r);
+              const d = await r.json();
+              for (const a of d.data || []) accounts.push(sanitizeAccount(a));
+              offset += (d.data || []).length;
+              if (!d.meta?.next || !(d.data || []).length) break;
+            }
+            return json(200, { accounts });
+          }
+          if (what === 'feed') {
+            const account = url.searchParams.get('account') || '';
+            if (!/^[A-Za-z0-9_-]{3,100}$/.test(account)) return say(400, 'bad account id');
+            const cursor = url.searchParams.get('cursor');
+            const r = await pfm(user.pfm_key, `/v1/social-account-feeds/${account}?limit=50&expand=metrics${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
+            if (!r.ok) return upstream(r);
+            const d = await r.json();
+            return json(200, { posts: (d.data || []).map(normalizePost).filter((x) => x && x.id), cursor: d.meta?.has_more ? d.meta.cursor || null : null });
+          }
+          if (what === 'pipeline') {
+            const total = async (status) => { const r = await pfm(user.pfm_key, `/v1/social-posts?limit=1&status=${status}`); return r.ok ? (await r.json()).meta?.total ?? 0 : null; };
+            const [scheduled, processing, processed, draft] = await Promise.all(['scheduled', 'processing', 'processed', 'draft'].map(total));
+            const rr = await pfm(user.pfm_key, '/v1/social-post-results?limit=100');
+            if (!rr.ok) return upstream(rr);
+            const results = (await rr.json()).data || [];
+            const failures = results.filter((x) => x.success === false).slice(0, 20).map((x) => ({
+              account: String(x.social_account_id || ''),
+              reason: String((x.error && (x.error.message || x.error.error || JSON.stringify(x.error))) || 'Unknown error').slice(0, 200),
+            }));
+            return json(200, { scheduled, processing, processed, draft, recent: { checked: results.length, failed: results.filter((x) => x.success === false).length }, failures });
+          }
+          return say(404, 'not found');
+        }
         if (part === '/agent') {
           if (method === 'GET') {
             const a = await db.prepare('SELECT created_at FROM agents WHERE doc_id = ?').bind(id).first();

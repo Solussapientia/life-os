@@ -12,11 +12,13 @@ import finances from './views/finances.js';
 import settings from './views/settings.js';
 import weight from './views/weight.js';
 import agent, { noteReply, BASE } from './views/agent.js';
+import clips from './views/clips.js';
+import { onClips } from './clips.js';
 import { run, runLink, install, onResult } from './agent/engine.js';
 import { initSync, onSync, syncInfo } from './sync/sync.js';
 import { initRemote, onRemote } from './agent/remote.js';
 
-const routes = { '': dashboard, tasks, nutrition, habits, finances, business, notes, agent, settings };
+const routes = { '': dashboard, tasks, nutrition, habits, finances, business, clips, notes, agent, settings };
 const views = [...Object.values(routes), weight];
 const actions = Object.assign({}, ...views.map((v) => v.actions));
 const forms = Object.assign({}, ...views.map((v) => v.forms));
@@ -25,7 +27,7 @@ const changes = Object.assign({}, ...views.map((v) => v.changes));
 const NAV = [
   ['Overview', [['', 'Dashboard', 'grid']]],
   ['Life', [['tasks', 'Tasks', 'tasks'], ['nutrition', 'Nutrition', 'food'], ['habits', 'Habits', 'habits'], ['finances', 'Finances', 'wallet'], ['notes', 'Notes', 'note']]],
-  ['Work', [['business', 'Businesses', 'briefcase']]],
+  ['Work', [['business', 'Businesses', 'briefcase'], ['clips', 'Clip stats', 'play']]],
   ['Assistant', [['agent', 'Agent', 'terminal']]],
 ];
 
@@ -126,7 +128,7 @@ function renderView(enter) {
   document.title = linkTitle || (route.name ? `${title} · Life OS` : 'Life OS');
 }
 
-const PAGES = { dashboard: '#/', tasks: '#/tasks', nutrition: '#/nutrition', habits: '#/habits', finances: '#/finances', notes: '#/notes', businesses: '#/business', business: '#/business', settings: '#/settings' };
+const PAGES = { clips: '#/clips', dashboard: '#/', tasks: '#/tasks', nutrition: '#/nutrition', habits: '#/habits', finances: '#/finances', notes: '#/notes', businesses: '#/business', business: '#/business', settings: '#/settings' };
 
 let linkTitle = '';   // after a link command, the tab title carries the reply so an agent can read it
 
@@ -147,6 +149,7 @@ function navigate() {
       return;
     }
   }
+  route.view.enter?.(route.params); // lets a page start loading its data
   if (linked) linkTitle = `${linked.ok ? 'OK' : 'ERROR'}: ${linked.ok ? linked.message : linked.error.message} · Life OS`;
   renderView(true);
   renderNav();
@@ -182,6 +185,7 @@ onSync(() => { showSync(); if (route.name === 'settings' || route.name === 'agen
 initSync();
 showSync();
 initRemote();
+onClips(() => { if (route.name === 'clips' || route.name === 'business') emit(); });
 onRemote(() => { if (route.name === 'agent') emit(); });
 
 /* ---------- agent API ---------- */

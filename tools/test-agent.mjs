@@ -277,6 +277,41 @@ test('notes: add, list, get, append, update, pin, delete', () => {
   assert.equal(state.notes.length, 1);
 });
 
+/* ---------- clip stats ---------- */
+test('clips: summary and top clips come from the last refresh', () => {
+  localStorage.removeItem('lifeos:clips');
+  bad({ do: 'clips.summary' }, 'not_ready');
+  const at = (d) => new Date(Date.now() - d * 864e5).toISOString();
+  const m = (views, likes) => ({ views, likes, comments: 2, shares: 1, saves: 0, reach: 0, watch: 0, avgWatch: 0, completion: null, follows: 0 });
+  localStorage.setItem('lifeos:clips', JSON.stringify({
+    at: Date.now(),
+    accounts: [{ id: 'a1', platform: 'tiktok', username: 'clipsdaily', name: '', verified: false, status: 'connected', photo: '' }, { id: 'a2', platform: 'youtube', username: 'shortsvault', name: '', verified: false, status: 'disconnected', photo: '' }],
+    posts: [
+      { id: 'p1', account: 'a1', platform: 'tiktok', at: at(1), url: 'https://tiktok.com/x', text: 'Big one', viaApi: true, m: m(5000, 400) },
+      { id: 'p2', account: 'a1', platform: 'tiktok', at: at(2), url: '', text: 'Small one', viaApi: true, m: m(800, 30) },
+      { id: 'p3', account: 'a2', platform: 'youtube', at: at(20), url: '', text: 'Older short', viaApi: true, m: m(9000, 500) },
+    ],
+    pipeline: { scheduled: 4, processing: 0, processed: 12, draft: 1, recent: { checked: 12, failed: 1 }, failures: [] },
+  }));
+  const s = ok({ do: 'clips.summary' }).data;
+  assert.equal(s.totals.views, 5800);
+  assert.equal(s.totals.clips, 2);
+  assert.equal(s.period_days, 7);
+  assert.equal(s.channels[0].channel, 'clipsdaily');
+  assert.equal(s.channels[0].best_clip_views, 5000);
+  assert.deepEqual(s.needs_attention.disconnected, ['shortsvault']);
+  assert.equal(s.posting_queue.scheduled, 4);
+  assert.equal(ok({ do: 'clips.summary', days: 0 }).data.totals.views, 14800);
+  assert.equal(ok({ do: 'clips.summary', days: 28, platform: 'YouTube' }).data.totals.views, 9000);
+  assert.equal(ok('clips.stats 28').data.period_days, 28);
+  const t = ok({ do: 'clips.top', days: 0, limit: 2 }).data.clips;
+  assert.deepEqual(t.map((c) => c.views), [9000, 5000]);
+  assert.equal(t[1].channel, 'clipsdaily');
+  assert.equal(ok({ do: 'clips.top' }).data.clips.length, 2);
+  assert.equal(ok({ do: 'go', page: 'clips' }).data.hash, '#/clips');
+  localStorage.removeItem('lifeos:clips');
+});
+
 /* ---------- overview + settings ---------- */
 test('status, search, export, go, settings', () => {
   const s = ok({ do: 'status' }).data;

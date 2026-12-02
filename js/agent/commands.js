@@ -9,6 +9,7 @@ import {
   unit, fromKg, toKg, fmtWeight, weighIns, money, PRIORITY,
 } from '../store.js';
 import { monthMoney, netWorth, MONEY_CATS } from '../views/finances.js';
+import { summarise, compact } from '../clips-math.js';
 
 export class AgentError extends Error {
   constructor(code, message, extra = {}) { super(message); this.code = code; this.extra = extra; }
@@ -229,8 +230,8 @@ def('search', 'Find anything by text across tasks, notes, foods, habits, transac
 
 def('export', 'Return all Life OS data as JSON (read only). Useful for analysis or a backup.', {}, () => ({ message: 'All data returned.', data: JSON.parse(JSON.stringify(state)) }), read);
 
-def('go', 'Show a page of the app so the person can see it.', { page: req(oneOf(['dashboard', 'tasks', 'nutrition', 'habits', 'finances', 'notes', 'businesses', 'settings', 'agent'], 'Page to open.')), business: str('With page=businesses: open this business.') }, (p) => {
-  let hash = { dashboard: '#/', businesses: '#/business' }[p.page] || `#/${p.page}`;
+def('go', 'Show a page of the app so the person can see it.', { page: req(oneOf(['dashboard', 'tasks', 'nutrition', 'habits', 'finances', 'notes', 'businesses', 'clips', 'settings', 'agent'], 'Page to open.')), business: str('With page=businesses: open this business.') }, (p) => {
+  let hash = { dashboard: '#/', businesses: '#/business', clips: '#/clips' }[p.page] || `#/${p.page}`;
   if (p.page === 'businesses' && p.business) hash = `#/business/${areaId(p.business)}`;
   if (typeof location !== 'undefined') setTimeout(() => { location.hash = hash; }, 0);
   return { message: `Showing ${p.page}.`, data: { hash } };
@@ -749,6 +750,49 @@ def('business.set_notes', 'Replace or add to the notes kept on a business.', { b
   b.notes = p.append && b.notes ? `${b.notes}\n${p.text}` : p.text;
   return { message: `Notes for ${b.name} ${p.append ? 'added to' : 'saved'}.`, data: { business: b.name, notes: b.notes } };
 }, { alias: ['business.notes'] });
+
+/* =========================================================================
+   Clip stats
+   ========================================================================= */
+section('Clip stats', 'Numbers for the clipping channels connected to Post for Me. They come from the last refresh of the Clip stats page on this device and are not fetched live, so check "updated".');
+
+const clipCache = () => { try { return JSON.parse(localStorage.getItem('lifeos:clips')); } catch { return null; } };
+const clipData = () => clipCache() || fail('not_ready', 'Clip stats have not been loaded on this device yet. Open the Clip stats page in Life OS (go page=clips) and try again.');
+const CLIP_DAYS = int('Period in days, counted back from now: 7, 28 or 90. Use 0 for everything loaded. Default 7.', { min: 0, max: 365 });
+const CLIP_PLATFORM = str('Only this platform, for example tiktok, youtube or instagram.');
+const clipTotals = (t) => ({
+  clips: t.clips, views: t.views, likes: t.likes, comments: t.comments, shares: t.shares, saves: t.saves,
+  engagement_rate: Math.round(t.rate * 10000) / 10000, average_views_per_clip: Math.round(t.avgViews), watch_seconds: Math.round(t.watch), followers_gained: t.follows,
+});
+const clipOut = (p, accounts) => {
+  const a = accounts.find((x) => x.id === p.account);
+  return { text: p.text, platform: p.platform, channel: a?.username || a?.name || null, posted: p.at, url: p.url || null, ...(p.m ? { views: p.m.views, likes: p.m.likes, comments: p.m.comments, shares: p.m.shares, saves: p.m.saves } : { views: null }) };
+};
+
+def('clips.summary', 'Views, engagement and posting activity across every clipping channel, with a line per platform and per channel, and which channels need attention.', { days: CLIP_DAYS, platform: CLIP_PLATFORM }, (p) => {
+  const data = clipData();
+  const days = p.days ?? 7;
+  const s = summarise(data, { days, platform: norm(p.platform || '') });
+  return {
+    message: `${compact(s.total.views)} views from ${plural(s.total.clips, 'clip')} across ${plural(s.accounts.length, 'channel')} ${days ? `in the last ${days} days` : 'in everything loaded'} (updated ${new Date(data.at).toISOString()}).`,
+    data: {
+      updated: new Date(data.at).toISOString(), period_days: days || null, totals: clipTotals(s.total),
+      previous_period_clips: s.previous ? s.previous.clips : null,
+      platforms: s.platforms.map((x) => ({ platform: x.platform, channels: x.accounts, ...clipTotals(x) })),
+      channels: s.accounts.map((a) => ({ channel: a.username || a.name || a.id, platform: a.platform, status: a.status, ...clipTotals(a), days_since_last_clip: a.daysSincePost, best_clip_views: a.best?.m.views ?? null })),
+      needs_attention: { disconnected: s.disconnected.map((a) => a.username || a.id), quiet_for_over_3_days: s.quiet.map((a) => a.username || a.id) },
+      posting_queue: data.pipeline ? { scheduled: data.pipeline.scheduled, processing: data.pipeline.processing, drafts: data.pipeline.draft, published: data.pipeline.processed, recent_failures: data.pipeline.recent?.failed ?? 0 } : null,
+    },
+  };
+}, { ...read, primary: 'days', alias: ['clips.stats', 'clips.status'] });
+
+def('clips.top', 'The best performing clips by views.', { days: CLIP_DAYS, platform: CLIP_PLATFORM, limit: int('How many clips. Default 10.', { min: 1, max: 50 }) }, (p) => {
+  const data = clipData();
+  const s = summarise(data, { days: p.days ?? 7, platform: norm(p.platform || '') });
+  const all = data.posts.filter((x) => x.m && (!p.platform || x.platform === norm(p.platform)) && (!(p.days ?? 7) || Date.parse(x.at || 0) >= Date.now() - (p.days ?? 7) * 864e5));
+  const top = all.sort((a, b) => b.m.views - a.m.views).slice(0, p.limit || 10);
+  return { message: top.length ? `Top clip: ${compact(top[0].m.views)} views. ${plural(top.length, 'clip')} listed.` : 'No clips with numbers in that period.', data: { updated: new Date(data.at).toISOString(), totals: clipTotals(s.total), clips: top.map((x) => clipOut(x, data.accounts)) } };
+}, { ...read, primary: 'limit', alias: ['clips.best'] });
 
 /* =========================================================================
    Notes

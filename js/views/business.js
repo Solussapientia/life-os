@@ -1,6 +1,8 @@
 import { state, update, uid, dateKey, monthKey, fmtDay, totals, money, sortTasks, removeWithUndo } from '../store.js';
 import { esc, icon, clamp, openSheet, invalid, seg, swatches, SWATCHES, empty } from '../ui.js';
 import { taskRow } from './tasks.js';
+import { clipsData } from '../clips.js';
+import { summarise, compact } from '../clips-math.js';
 
 const find = (id) => state.businesses.find((b) => b.id === id);
 const amount = (v) => Math.max(0, parseFloat(String(v).replace(/[^0-9.,]/g, '').replace(',', '.')) || 0);
@@ -70,6 +72,17 @@ const goalMeter = (b, inc) => b.goal
      <div class="meter-cap"><span>${Math.round((inc / b.goal) * 100)}% of goal</span><span>${money(b.goal)}</span></div>`
   : '';
 
+/** A way into Clip stats from the Businesses page, with the week's headline numbers once they are known. */
+function clipsCard() {
+  const data = clipsData();
+  const s = data ? summarise(data, { days: 7 }) : null;
+  return `<a class="card c-12 biz clips-card" href="#/clips" data-key="clips-card">
+    <div class="biz-top"><span class="biz-badge" style="--bc:var(--accent)">${icon('play')}</span>
+      <div><h3>Clip stats</h3><span class="muted">${s ? `${data.accounts.length} channel${data.accounts.length === 1 ? '' : 's'} connected through Post for Me` : 'Views and engagement for every clipping channel connected to Post for Me'}</span></div>${icon('right', 'chev')}</div>
+    ${s ? `<div class="kv four"><div><span>Views, 7 days</span><b>${compact(s.total.views)}</b></div><div><span>Clips posted</span><b>${s.total.clips}</b></div><div><span>Engagement</span><b>${compact(s.total.engagements)}</b></div><div><span>Avg per clip</span><b>${compact(s.total.avgViews)}</b></div></div>` : ''}
+  </a>`;
+}
+
 function listView() {
   const all = totals();
   const cards = state.businesses.map((b) => {
@@ -93,7 +106,8 @@ function listView() {
       <section class="card c-4 statline"><div class="stat-ic bad">${icon('down')}</div><div><span class="muted">Expenses this month</span><strong>${money(all.out)}</strong></div></section>
       <section class="card c-4 statline"><div class="stat-ic">${icon('briefcase')}</div><div><span class="muted">Net this month</span><strong class="${all.net < 0 ? 'bad' : ''}">${money(all.net)}</strong></div></section>
       ${cards}
-    </div>` : `<div class="card">${empty('briefcase', 'Add your first business', 'Track income, expenses, goals and the tasks that move each business forward.',
+      ${clipsCard()}
+    </div>` : `<div class="grid">${clipsCard()}</div><div class="card top-gap">${empty('briefcase', 'Add your first business', 'Track income, expenses, goals and the tasks that move each business forward.',
       `<button class="btn primary" data-action="biz-new" aria-label="New business">${icon('plus')}<span>New business</span></button>`)}</div>`}`;
 }
 

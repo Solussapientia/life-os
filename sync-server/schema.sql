@@ -37,5 +37,7 @@ CREATE TABLE IF NOT EXISTS users (
   picture    TEXT NOT NULL DEFAULT '',
   code       TEXT NOT NULL UNIQUE,
   created_at INTEGER NOT NULL,
-  last_login INTEGER NOT NULL
+  last_login INTEGER NOT NULL,
+  doc_id     TEXT,     -- the document this account's code leads to, filled in on first use
+  pfm_key    TEXT      -- the account's Post for Me API key for Clip stats; never sent to a browser
 );
