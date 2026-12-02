@@ -38,7 +38,8 @@ function tick(d, count) {
 }
 const daysAgo = (n) => (n == null ? 'No clips found' : n === 0 ? 'Today' : n === 1 ? 'Yesterday' : `${n} days ago`);
 const avatar = (a) => `<span class="avatar sm">${a.photo ? `<img src="${esc(a.photo)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}<i>${esc((a.username || a.name || '?')[0].toUpperCase())}</i></span>`;
-const handle = (a) => (a.username ? `@${a.username}` : a.name || 'Unnamed channel');
+// A handle gets an @; a channel name with spaces (YouTube, Facebook pages) is shown as it is.
+const handle = (a) => (a.username ? (/\s/.test(a.username) ? a.username : `@${a.username}`) : a.name || 'Unnamed channel');
 
 function connectSheet() {
   let busy = false;
@@ -108,6 +109,7 @@ function dashboard(data, st) {
   const topPlatform = Math.max(1, ...s.platforms.map((p) => p.views));
   const pipe = data.pipeline;
   const later = (data.skipped || []).filter((a) => !a.reconnect);
+  const fix = s.broken.filter((a) => a.reconnect);
   const sent = (data.health || []).reduce((n, h) => n + h.checked, 0);
   const failed = (data.health || []).reduce((n, h) => n + h.failed, 0);
   const since = (iso) => (iso ? `since ${fmtDay.format(new Date(iso))}` : 'from the start');
@@ -124,7 +126,7 @@ function dashboard(data, st) {
       ${s.platformsAvailable.length > 1 ? `<div class="chips">${['', ...s.platformsAvailable].map((p) => `<button class="chip tap ${p === platform ? 'on' : ''}" aria-pressed="${p === platform}" data-action="clips-platform" data-platform="${esc(p)}">${p ? esc(nameOf(p)) : 'All platforms'}</button>`).join('')}</div>` : ''}
     </div>
     ${st.error ? `<p class="callout warn">${icon('cloud')}<span>${esc(st.error)}</span></p>` : ''}
-    ${s.broken.length ? `<p class="callout warn">${icon('x')}<span><b>${s.broken.length} channel${s.broken.length === 1 ? ' is' : 's are'} not getting your clips</b>: ${s.broken.map((a) => `${esc(handle(a))} (${esc(nameOf(a.platform))})`).join(', ')}. ${s.broken.some((a) => a.reconnect) ? `Reconnect ${s.broken.length === 1 ? 'it' : 'them'} in Post for Me under Social Accounts.` : 'See Needs attention below.'}</span></p>` : ''}
+    ${s.broken.length ? `<p class="callout warn">${icon('x')}<span><b>${s.broken.length} channel${s.broken.length === 1 ? ' is' : 's are'} not getting your clips</b>: ${s.broken.map((a) => `${esc(handle(a))} (${esc(nameOf(a.platform))})`).join(', ')}. ${fix.length === s.broken.length ? `Reconnect ${fix.length === 1 ? 'it' : 'them'} in Post for Me under Social Accounts.` : fix.length ? `${fix.map((a) => esc(handle(a))).join(', ')} need${fix.length === 1 ? 's' : ''} reconnecting in Post for Me under Social Accounts; the reasons are under Needs attention.` : 'The reasons are under Needs attention.'}</span></p>` : ''}
     ${later.length ? `<p class="callout warn">${icon('clock')}<span>Could not load ${later.map((a) => `${esc(a.username ? '@' + a.username : a.id)} (${esc(nameOf(a.platform))})`).join(', ')} this time. ${esc(later[0].reason)}</span></p>` : ''}
 
     <div class="grid">
