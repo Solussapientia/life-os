@@ -2,8 +2,8 @@
 // node tools/test-clips.mjs
 import './agent-env.mjs';
 import assert from 'node:assert/strict';
-const { metricsOf, normalizePost, sanitizeAccount } = await import('../sync-server/clips.js');
-const { summarise, inRange, engagement, compact } = await import('../js/clips-math.js');
+const { metricsOf, normalizePost, sanitizeAccount, isoDate, refusal, slimResult } = await import('../sync-server/clips.js');
+const { summarise, inRange, engagement, compact, healthOf, plainReason } = await import('../js/clips-math.js');
 
 let passed = 0;
 const failures = [];
@@ -116,6 +116,63 @@ test('filters: platform, a longer window, and everything fetched', () => {
   const empty = summarise({ accounts: [], posts: [] }, { days: 7, now: NOW });
   assert.equal(empty.total.views, 0); assert.equal(empty.total.rate, 0); assert.equal(empty.top.length, 0);
 });
+test('dates come out readable by every browser', () => {
+  assert.equal(isoDate('2026-11-27T09:09:03+0000'), '2026-11-27T09:09:03.000Z', 'Instagram leaves the colon out of the offset');
+  assert.equal(isoDate('2026-11-27T09:08:40.000Z'), '2026-11-27T09:08:40.000Z');
+  assert.equal(isoDate('2026-12-07T02:06:00+00:00'), '2026-12-07T02:06:00.000Z');
+  assert.equal(isoDate('nonsense'), null); assert.equal(isoDate(undefined), null);
+  assert.equal(normalizePost({ platform: 'instagram', platform_post_id: '1', posted_at: '2026-11-27T09:09:03+0000' }).at, '2026-11-27T09:09:03.000Z');
+});
+
+test('a dead API key is told apart from one channel whose sign-in lapsed', () => {
+  assert.equal(refusal(401, { meta: {}, error: { code: 'err:frontline:client:invalid_key', message: 'Authentication failed. The provided API key is invalid.' } }).kind, 'key');
+  const ch = refusal(401, { statusCode: 401, message: 'The connected YouTube account could not be authenticated. Please reconnect the account.' });
+  assert.equal(ch.kind, 'channel'); assert.match(ch.message, /reconnect/);
+  assert.equal(refusal(401, null).kind, 'key', 'an unexplained 401 is treated as the key');
+  assert.equal(refusal(429, {}).kind, 'busy');
+  assert.equal(refusal(500, { message: 'boom' }).kind, 'other');
+});
+
+test('publishing attempts are slimmed down and summed per channel', () => {
+  const okRow = slimResult({ social_account_id: 'a1', success: true, error: null, platform_data: { id: 'vid9', url: 'https://www.youtube.com/watch?v=vid9' },
+    details: { requests: [{ timestamp: '2026-11-18T15:12:44.812Z', postRequest: { secret: 'x'.repeat(5000) } }] }, media: [{ url: 'https://storage/x.mp4' }] });
+  assert.deepEqual(okRow, { account: 'a1', ok: true, at: '2026-11-18T15:12:44.812Z', reason: '', id: 'vid9', url: 'https://www.youtube.com/watch?v=vid9' });
+  const badRow = slimResult({ social_account_id: 'a1', success: false, error: 'Failed to post to Youtube: invalid_grant', platform_data: null, details: { requests: [{ timestamp: '2026-11-30T01:54:48.312Z' }] } });
+  assert.deepEqual(badRow, { account: 'a1', ok: false, at: '2026-11-30T01:54:48.312Z', reason: 'Failed to post to Youtube: invalid_grant', id: '', url: '' });
+  assert.equal(slimResult({ social_account_id: 'a2', success: false, error: { message: 'nope' }, details: { requests: [] } }).reason, 'nope');
+  assert.equal(slimResult({ social_account_id: 'a2', success: false, error: null }).reason, 'Unknown error');
+
+  const fb = { account: 'fb', ok: false, at: null, reason: 'Account needs to be reconnected: Error validating access token: Sessions for the user are not allowed because the user is not a confirmed user.' };
+  const h = healthOf([okRow, badRow, { ...badRow, at: '2026-11-29T01:00:00.000Z' }, fb, fb, { account: 'fb', ok: true, at: '2026-11-16T10:00:00.000Z', reason: '' },
+    { account: 'tt', ok: false, at: '2026-11-20T10:00:00.000Z', reason: 'Failed to post to TikTok' }, { account: 'tt', ok: true, at: '2026-11-27T10:00:00.000Z', reason: '' }]);
+  const of = (id) => h.find((x) => x.account === id);
+  assert.deepEqual([of('a1').checked, of('a1').ok, of('a1').failed, of('a1').failing, of('a1').reconnect], [3, 1, 2, true, true]);
+  assert.equal(of('a1').lastOkAt, '2026-11-18T15:12:44.812Z');
+  assert.match(of('a1').reason, /sign-in has expired/);
+  assert.deepEqual([of('fb').failing, of('fb').reconnect], [true, true], 'undated failures that outnumber successes count as current');
+  assert.match(of('fb').reason, /Facebook has not confirmed/);
+  assert.deepEqual([of('tt').failing, of('tt').failed], [false, 1], 'one old failure followed by a success is not a broken channel');
+  assert.equal(plainReason('Failed to post to TikTok').text, 'The platform did not accept the post');
+  assert.match(plainReason('The request cannot be completed because you have exceeded your <a href="/youtube/data/getting-started#quota">quota</a>.').text, /daily upload limit/);
+  assert.equal(of('tt').reconnect, false);
+  assert.equal(plainReason('Failed to post to TikTok: video too long').text, 'video too long');
+});
+
+test('broken channels are named, with why, and are not also called quiet', () => {
+  const accs = [...accounts, { id: 'a4', platform: 'youtube', username: 'four', name: '', verified: false, status: 'connected', photo: '' }, { id: 'a5', platform: 'facebook', username: 'five', name: '', verified: false, status: 'connected', photo: '' }];
+  const health = healthOf([{ account: 'a4', ok: false, at: day(1), reason: 'Failed to post to Youtube: invalid_grant' }, { account: 'a4', ok: true, at: day(9), reason: '' }, { account: 'a1', ok: true, at: day(1), reason: '' }]);
+  const skipped = [{ id: 'a5', username: 'five', platform: 'facebook', reason: 'The connected Facebook account could not be authenticated. Please reconnect the account.', reconnect: true }];
+  const s = summarise({ accounts: accs, posts, health, skipped }, { days: 7, now: NOW });
+  assert.deepEqual(s.broken.map((a) => a.id).sort(), ['a3', 'a4', 'a5']);
+  const a4 = s.broken.find((a) => a.id === 'a4');
+  assert.equal(a4.reconnect, true); assert.equal(a4.failedSince, day(9)); assert.deepEqual(a4.posted, { checked: 2, ok: 1, failed: 1 });
+  assert.match(s.broken.find((a) => a.id === 'a5').why, /connection has expired/);
+  assert.equal(s.broken.find((a) => a.id === 'a3').why, 'It is disconnected in Post for Me');
+  assert.equal(s.quiet.length, 0, 'a4 and a5 have no clips, but they are listed as broken instead');
+  assert.equal(s.accounts.find((a) => a.id === 'a1').broken, false);
+  assert.equal(summarise({ accounts, posts }, { days: 7, now: NOW }).broken.length, 1, 'works without health data');
+});
+
 test('numbers read well', () => {
   assert.equal(compact(950), '950');
   assert.equal(compact(1200), '1.2K');

@@ -39,7 +39,7 @@
 //
 // Device routes carry "Authorization: Bearer <token>" and are limited to the app's own origins.
 import { verifyGoogleToken, googleKey, AuthError } from './google.js';
-import { normalizePost, sanitizeAccount } from './clips.js';
+import { normalizePost, sanitizeAccount, refusal, slimResult } from './clips.js';
 
 const ORIGINS = new Set(['https://solussapientia.github.io', 'http://localhost:4174', 'http://127.0.0.1:4174']);
 const MAX_BODY = 1_900_000;   // D1 holds at most 2 MB in one value
@@ -248,8 +248,11 @@ export default {
           }
           if (method !== 'GET') return say(405, 'method not allowed');
           if (!user.pfm_key) return say(404, 'Post for Me is not connected');
-          const upstream = (r) => (r.status === 401 || r.status === 403 ? say(401, 'Post for Me no longer accepts the saved key')
-            : r.status === 429 ? say(429, 'Post for Me is rate limiting; try again shortly') : say(502, `Post for Me answered ${r.status}`));
+          // A 401 can mean the key is dead or only that one channel's own sign-in has lapsed; tell them apart.
+          const why = async (r) => refusal(r.status, await r.json().catch(() => null));
+          const upstream = async (r, w) => { w ||= await why(r); return w.kind === 'key' ? say(401, 'Post for Me no longer accepts the saved key')
+            : w.kind === 'busy' ? say(429, 'Post for Me is rate limiting; try again shortly')
+            : w.kind === 'channel' ? say(424, w.message) : say(502, `Post for Me answered ${r.status}`); };
 
           if (what === 'accounts') {
             const accounts = [];
@@ -268,21 +271,27 @@ export default {
             if (!/^[A-Za-z0-9_-]{3,100}$/.test(account)) return say(400, 'bad account id');
             const cursor = url.searchParams.get('cursor');
             const r = await pfm(user.pfm_key, `/v1/social-account-feeds/${account}?limit=50&expand=metrics${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
-            if (!r.ok) return upstream(r);
+            if (!r.ok) {
+              const w = await why(r);
+              // The channel itself needs reconnecting: an answer about this channel, not a failure of the request.
+              if (w.kind === 'channel') return json(200, { posts: [], cursor: null, problem: w.message || 'This channel needs reconnecting in Post for Me.' });
+              return upstream(r, w);
+            }
             const d = await r.json();
             return json(200, { posts: (d.data || []).map(normalizePost).filter((x) => x && x.id), cursor: d.meta?.has_more ? d.meta.cursor || null : null });
           }
           if (what === 'pipeline') {
             const total = async (status) => { const r = await pfm(user.pfm_key, `/v1/social-posts?limit=1&status=${status}`); return r.ok ? (await r.json()).meta?.total ?? 0 : null; };
             const [scheduled, processing, processed, draft] = await Promise.all(['scheduled', 'processing', 'processed', 'draft'].map(total));
-            const rr = await pfm(user.pfm_key, '/v1/social-post-results?limit=100');
-            if (!rr.ok) return upstream(rr);
-            const results = (await rr.json()).data || [];
-            const failures = results.filter((x) => x.success === false).slice(0, 20).map((x) => ({
-              account: String(x.social_account_id || ''),
-              reason: String((x.error && (x.error.message || x.error.error || JSON.stringify(x.error))) || 'Unknown error').slice(0, 200),
-            }));
-            return json(200, { scheduled, processing, processed, draft, recent: { checked: results.length, failed: results.filter((x) => x.success === false).length }, failures });
+            return json(200, { scheduled, processing, processed, draft });
+          }
+          if (what === 'results') {
+            // Every publishing attempt, 50 posts a page (each post has one attempt per channel it was sent to).
+            const offset = clamp(parseInt(url.searchParams.get('offset') || '0', 10), 0, 100000);
+            const r = await pfm(user.pfm_key, `/v1/social-post-results?limit=50&offset=${offset}`);
+            if (!r.ok) return upstream(r);
+            const d = await r.json();
+            return json(200, { results: (d.data || []).map(slimResult).filter((x) => x.account), next: d.meta?.next ? offset + 50 : null });
           }
           return say(404, 'not found');
         }

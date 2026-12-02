@@ -2,6 +2,7 @@
 // account names and post numbers only. What comes back is kept on this device so the page
 // opens instantly and works offline; "Refresh" fetches it again.
 import { syncAuth, syncInfo } from './sync/sync.js';
+import { healthOf } from './clips-math.js';
 
 const K = { cache: 'lifeos:clips', daily: 'lifeos:clips-daily' };
 const read = (key, fallback = null) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
@@ -9,11 +10,12 @@ const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(v
 const pad = (n) => String(n).padStart(2, '0');
 const dayKey = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
-const PAGES_PER_ACCOUNT = 2;  // 50 posts a page
+const PAGES_PER_ACCOUNT = 6;  // up to 50 posts a page; TikTok gives 20
+const RESULT_PAGES = 8;       // 50 posts' publishing attempts a page
 const OLDEST = 120 * 864e5;   // stop paging once posts are older than this
 const STALE = 15 * 60e3;      // refresh by itself when the saved copy is older than this
 
-/** { at, accounts, posts, pipeline, skipped } from the last successful refresh, or null. */
+/** { at, accounts, posts, pipeline, skipped, health } from the last successful refresh, or null. */
 export const clipsData = () => read(K.cache);
 /** Views and engagement gained per day, as seen between refreshes on this device: { 'YYYY-MM-DD': { views, likes, comments, shares } }. */
 export const clipsDaily = () => read(K.daily, {});
@@ -101,6 +103,7 @@ export function refreshClips() {
             let cursor = null;
             for (let page = 0; page < PAGES_PER_ACCOUNT; page++) {
               const d = await call(`feed?account=${encodeURIComponent(a.id)}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
+              if (d.problem) { skipped.push({ id: a.id, username: a.username, platform: a.platform, reason: d.problem, reconnect: true }); break; }
               for (const p of d.posts) posts.push({ ...p, account: a.id, platform: p.platform || a.platform });
               const oldest = d.posts.reduce((t, p) => Math.min(t, Date.parse(p.at || 0) || t), now);
               cursor = d.cursor;
@@ -119,8 +122,28 @@ export function refreshClips() {
       const unique = posts.filter((p) => { const k = `${p.account}:${p.id}`; if (seen.has(k)) return false; seen.add(k); return true; });
       let pipeline = null;
       try { pipeline = await call('pipeline'); } catch { /* optional */ }
+      // What was sent to each channel and whether it went out. Also the only record of clips on
+      // channels whose platform returns no feed, so those are added as clips without numbers.
+      set({ progress: 'Checking what was published…' });
+      let health = [];
+      try {
+        const results = [];
+        for (let offset = 0, page = 0; offset != null && page < RESULT_PAGES; page++) {
+          const d = await call(`results?offset=${offset}`);
+          results.push(...d.results);
+          offset = d.next;
+        }
+        health = healthOf(results);
+        for (const r of results) {
+          if (!r.ok || !r.id || seen.has(`${r.account}:${r.id}`)) continue;
+          const a = accounts.find((x) => x.id === r.account);
+          if (!a) continue;
+          seen.add(`${r.account}:${r.id}`);
+          unique.push({ id: r.id, account: r.account, platform: a.platform, at: r.at, url: r.url, text: '', viaApi: true, m: null });
+        }
+      } catch (e) { if (e.code === 'key_rejected') throw e; /* optional */ }
       track(clipsData(), unique, now);
-      const data = { at: now, accounts, posts: unique, pipeline, skipped };
+      const data = { at: now, accounts, posts: unique, pipeline, skipped, health };
       if (!write(K.cache, data)) write(K.cache, { ...data, posts: unique.slice(0, 800) });
       set({ busy: false, progress: '', error: '', link: { account: true, connected: true } });
       return data;

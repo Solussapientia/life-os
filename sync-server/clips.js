@@ -75,6 +75,38 @@ export function metricsOf(platform, m) {
   return out;
 }
 
+/** Any date Post for Me sends -> ISO text every browser can read (Instagram sends "+0000", which Safari rejects). */
+export function isoDate(v) {
+  if (typeof v !== 'string' || !v) return null;
+  const t = Date.parse(v.replace(/([+-]\d{2})(\d{2})$/, '$1:$2'));
+  return Number.isFinite(t) ? new Date(t).toISOString() : null;
+}
+
+/**
+ * Why Post for Me refused a request. A refused API key and a channel whose own sign-in has lapsed
+ * both come back as 401, so the body decides: 'key' | 'channel' | 'busy' | 'other'.
+ */
+export function refusal(status, body) {
+  const message = String(body?.message || body?.error?.message || '').slice(0, 300);
+  if (status === 429) return { kind: 'busy', message };
+  if (status !== 401 && status !== 403) return { kind: 'other', message };
+  const keyed = /key/i.test(String(body?.error?.code || '')) || /api key/i.test(message);
+  return { kind: keyed || !message ? 'key' : 'channel', message };
+}
+
+/** One publishing attempt -> { account, ok, at, reason, id, url }: what was sent where, and whether it went out. */
+export function slimResult(x) {
+  const at = x?.details?.requests?.[0]?.timestamp || x?.details?.responses?.[0]?.timestamp || null;
+  const e = x?.error;
+  const reason = x?.success === false ? String(typeof e === 'string' ? e : e?.message || e?.error || (e ? JSON.stringify(e) : '') || 'Unknown error').slice(0, 240) : '';
+  const url = x?.platform_data?.url;
+  return {
+    account: String(x?.social_account_id || ''), ok: x?.success !== false, at: isoDate(at), reason,
+    id: x?.success !== false && x?.platform_data?.id ? String(x.platform_data.id) : '',
+    url: typeof url === 'string' && /^https:\/\//.test(url) ? url : '',
+  };
+}
+
 /** One feed item -> { id, account, platform, at, url, text, viaApi, m }. */
 export function normalizePost(item) {
   if (!item || typeof item !== 'object') return null;
@@ -83,7 +115,7 @@ export function normalizePost(item) {
     id: String(item.platform_post_id || item.social_post_result_id || ''),
     account: String(item.social_account_id || ''),
     platform: String(item.platform || '').toLowerCase(),
-    at: item.posted_at || null,
+    at: isoDate(item.posted_at),
     url: typeof item.platform_url === 'string' && /^https:\/\//.test(item.platform_url) ? item.platform_url : '',
     text: text.length > 180 ? text.slice(0, 179) + '…' : text,
     viaApi: !!item.social_post_id, // published through Post for Me, rather than directly in the app

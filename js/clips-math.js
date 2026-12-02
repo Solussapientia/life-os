@@ -32,11 +32,47 @@ const totalsOf = (list) => finish(list.reduce(add, blank()));
 const byViews = (a, b) => (b.m?.views || 0) - (a.m?.views || 0);
 const byDate = (a, b) => Date.parse(b.at || 0) - Date.parse(a.at || 0);
 
+/** A publishing error in plain words, and whether reconnecting the channel is the cure. */
+export function plainReason(reason) {
+  const r = String(reason || '').replace(/<[^>]*>/g, '').replace(/^Failed to post to [A-Za-z ]+:?\s*/i, '').replace(/\.$/, '').trim();
+  if (/quota/i.test(r)) return { text: 'The platform\'s daily upload limit was reached, so the clips after that were refused. It resets by itself', reconnect: false };
+  if (/invalid_grant/i.test(r)) return { text: 'Its sign-in has expired or was withdrawn, so nothing can be posted or read', reconnect: true };
+  if (/not a confirmed user/i.test(r)) return { text: 'Facebook has not confirmed this account yet, so it blocks posting', reconnect: true };
+  if (/reconnect|access token|authenticat|oauth|unauthori[sz]ed|revoked/i.test(r)) return { text: 'Its connection has expired', reconnect: true };
+  return { text: r || 'The platform did not accept the post', reconnect: false };
+}
+
+/**
+ * Publishing attempts ({ account, ok, at, reason }) -> one line per channel:
+ * { account, checked, ok, failed, lastOkAt, lastFailAt, reason, reconnect, failing }.
+ * `failing` means the newest attempts are failures, so the channel is not getting clips right now.
+ */
+export function healthOf(results = []) {
+  const by = new Map();
+  for (const r of results) {
+    if (!r?.account) continue;
+    const h = by.get(r.account) || { account: r.account, checked: 0, ok: 0, failed: 0, lastOkAt: null, lastFailAt: null, reason: '', reasons: {} };
+    by.set(r.account, h);
+    h.checked++;
+    if (r.ok) { h.ok++; if (r.at && (!h.lastOkAt || r.at > h.lastOkAt)) h.lastOkAt = r.at; continue; }
+    h.failed++;
+    h.reasons[r.reason] = (h.reasons[r.reason] || 0) + 1;
+    if (r.at && (!h.lastFailAt || r.at > h.lastFailAt)) { h.lastFailAt = r.at; h.reason = r.reason; }
+  }
+  return [...by.values()].map(({ reasons, ...h }) => {
+    const common = Object.entries(reasons).sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+    const plain = plainReason(h.reason || common);
+    // Failures without a time (the platform refused before anything was sent) count as current when they outnumber successes.
+    const failing = h.failed > 0 && (!h.lastOkAt || (h.lastFailAt ? h.lastFailAt > h.lastOkAt : h.failed > h.ok));
+    return { ...h, reason: h.failed ? plain.text : '', reconnect: h.failed > 0 && plain.reconnect, failing };
+  });
+}
+
 /**
  * Everything the page shows for one period.
  * days: 7, 28, 90 or 0 for everything fetched. platform: '' for all.
  */
-export function summarise({ accounts = [], posts = [] }, { days = 7, platform = '', now = Date.now() } = {}) {
+export function summarise({ accounts = [], posts = [], health = [], skipped = [] }, { days = 7, platform = '', now = Date.now() } = {}) {
   const accs = accounts.filter((a) => !platform || a.platform === platform);
   const all = posts.filter((p) => !platform || p.platform === platform);
   const current = all.filter((p) => inRange(p, days, now));
@@ -62,6 +98,19 @@ export function summarise({ accounts = [], posts = [] }, { days = 7, platform = 
     };
   }).sort((a, b) => b.views - a.views || b.clips - a.clips);
 
+  // Channels that are not getting clips or numbers: disconnected, sign-in lapsed, or their newest posts all fail.
+  const broken = [];
+  for (const a of perAccount) {
+    const h = health.find((x) => x.account === a.id);
+    const s = skipped.find((x) => x.id === a.id && x.reconnect);
+    a.posted = h ? { checked: h.checked, ok: h.ok, failed: h.failed } : null;
+    const why = a.status !== 'connected' ? 'It is disconnected in Post for Me'
+      : h?.failing ? h.reason
+      : s ? plainReason(s.reason).text : '';
+    a.broken = !!why;
+    if (why) broken.push({ ...a, why, reconnect: a.status !== 'connected' || !!s || !!h?.reconnect, failedSince: h?.failing ? h.lastOkAt : null });
+  }
+
   // Buckets for the chart: one per day up to a month, otherwise one per week.
   const span = days || 84;
   const size = span > 31 ? 7 : 1;
@@ -85,8 +134,9 @@ export function summarise({ accounts = [], posts = [] }, { days = 7, platform = 
     recent: [...current].sort(byDate).slice(0, 15),
     days: buckets,
     disconnected: accs.filter((a) => a.status !== 'connected'),
-    // Connected channels that have not posted for more than three days (or ever, as far as was fetched).
-    quiet: perAccount.filter((a) => a.status === 'connected' && (a.daysSincePost == null || a.daysSincePost > 3)),
+    broken,
+    // Working channels that have not posted for more than three days (or ever, as far as was fetched).
+    quiet: perAccount.filter((a) => a.status === 'connected' && !a.broken && (a.daysSincePost == null || a.daysSincePost > 3)),
     platformsAvailable: [...new Set(accounts.map((a) => a.platform))].sort(),
   };
 }

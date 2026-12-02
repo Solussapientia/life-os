@@ -336,6 +336,9 @@ summary { cursor: pointer; color: var(--muted); font-size: 13px; font-weight: 60
 .link-result h2 { margin: 6px 0 12px; font-size: clamp(20px, 2.6cqw, 28px); font-weight: 670; letter-spacing: -.02em; overflow-wrap: anywhere; }
 .eyebrow-tag { color: var(--muted); font-size: 12px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; }
 .row-title.wraps { white-space: normal; overflow-wrap: anywhere; }
+.row-sub { display: block; margin-top: 2px; color: var(--muted); font-size: 13px; line-height: 1.4; }
+.row-sub.wraps { white-space: normal; overflow-wrap: anywhere; }
+.meter.bad { background: color-mix(in srgb, var(--rose) 30%, transparent); }
 .txn-ic.bad { background: color-mix(in srgb, var(--rose) 15%, transparent); }
 .row.act { align-items: flex-start; }
 details.ref { padding: 12px 2px; border-top: 1px solid var(--line); }

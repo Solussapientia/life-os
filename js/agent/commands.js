@@ -779,9 +779,13 @@ def('clips.summary', 'Views, engagement and posting activity across every clippi
       updated: new Date(data.at).toISOString(), period_days: days || null, totals: clipTotals(s.total),
       previous_period_clips: s.previous ? s.previous.clips : null,
       platforms: s.platforms.map((x) => ({ platform: x.platform, channels: x.accounts, ...clipTotals(x) })),
-      channels: s.accounts.map((a) => ({ channel: a.username || a.name || a.id, platform: a.platform, status: a.status, ...clipTotals(a), days_since_last_clip: a.daysSincePost, best_clip_views: a.best?.m.views ?? null })),
-      needs_attention: { disconnected: s.disconnected.map((a) => a.username || a.id), quiet_for_over_3_days: s.quiet.map((a) => a.username || a.id) },
-      posting_queue: data.pipeline ? { scheduled: data.pipeline.scheduled, processing: data.pipeline.processing, drafts: data.pipeline.draft, published: data.pipeline.processed, recent_failures: data.pipeline.recent?.failed ?? 0 } : null,
+      channels: s.accounts.map((a) => ({ channel: a.username || a.name || a.id, platform: a.platform, status: a.broken && a.status === 'connected' ? 'posts failing' : a.status, posts_sent: a.posted?.checked ?? null, posts_failed: a.posted?.failed ?? null, ...clipTotals(a), days_since_last_clip: a.daysSincePost, best_clip_views: a.best?.m.views ?? null })),
+      needs_attention: {
+        disconnected: s.disconnected.map((a) => a.username || a.id),
+        not_working: s.broken.map((a) => ({ channel: a.username || a.id, platform: a.platform, why: a.why, needs_reconnecting: a.reconnect, posts_failed: a.posted?.failed ?? null, posts_sent: a.posted?.checked ?? null, failing_since: a.failedSince })),
+        quiet_for_over_3_days: s.quiet.map((a) => a.username || a.id),
+      },
+      posting_queue: data.pipeline ? { scheduled: data.pipeline.scheduled, processing: data.pipeline.processing, drafts: data.pipeline.draft, published: data.pipeline.processed, recent_failures: (data.health || []).reduce((n, h) => n + h.failed, 0), recent_posts_checked: (data.health || []).reduce((n, h) => n + h.checked, 0) } : null,
     },
   };
 }, { ...read, primary: 'days', alias: ['clips.stats', 'clips.status'] });

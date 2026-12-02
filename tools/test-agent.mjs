@@ -291,7 +291,9 @@ test('clips: summary and top clips come from the last refresh', () => {
       { id: 'p2', account: 'a1', platform: 'tiktok', at: at(2), url: '', text: 'Small one', viaApi: true, m: m(800, 30) },
       { id: 'p3', account: 'a2', platform: 'youtube', at: at(20), url: '', text: 'Older short', viaApi: true, m: m(9000, 500) },
     ],
-    pipeline: { scheduled: 4, processing: 0, processed: 12, draft: 1, recent: { checked: 12, failed: 1 }, failures: [] },
+    pipeline: { scheduled: 4, processing: 0, processed: 12, draft: 1 },
+    health: [{ account: 'a1', checked: 12, ok: 4, failed: 8, lastOkAt: at(6), lastFailAt: at(1), reason: 'Its sign-in has expired or was withdrawn, so nothing can be posted or read', reconnect: true, failing: true }],
+    skipped: [],
   }));
   const s = ok({ do: 'clips.summary' }).data;
   assert.equal(s.totals.views, 5800);
@@ -300,6 +302,9 @@ test('clips: summary and top clips come from the last refresh', () => {
   assert.equal(s.channels[0].channel, 'clipsdaily');
   assert.equal(s.channels[0].best_clip_views, 5000);
   assert.deepEqual(s.needs_attention.disconnected, ['shortsvault']);
+  assert.deepEqual(s.needs_attention.not_working.map((c) => [c.channel, c.needs_reconnecting, c.posts_failed]), [['clipsdaily', true, 8], ['shortsvault', true, null]]);
+  assert.equal(s.channels[0].status, 'posts failing');
+  assert.equal(s.posting_queue.recent_failures, 8);
   assert.equal(s.posting_queue.scheduled, 4);
   assert.equal(ok({ do: 'clips.summary', days: 0 }).data.totals.views, 14800);
   assert.equal(ok({ do: 'clips.summary', days: 28, platform: 'YouTube' }).data.totals.views, 9000);

@@ -107,6 +107,10 @@ function dashboard(data, st) {
 
   const topPlatform = Math.max(1, ...s.platforms.map((p) => p.views));
   const pipe = data.pipeline;
+  const later = (data.skipped || []).filter((a) => !a.reconnect);
+  const sent = (data.health || []).reduce((n, h) => n + h.checked, 0);
+  const failed = (data.health || []).reduce((n, h) => n + h.failed, 0);
+  const since = (iso) => (iso ? `since ${fmtDay.format(new Date(iso))}` : 'from the start');
 
   return `
     <div class="page-head">
@@ -120,8 +124,8 @@ function dashboard(data, st) {
       ${s.platformsAvailable.length > 1 ? `<div class="chips">${['', ...s.platformsAvailable].map((p) => `<button class="chip tap ${p === platform ? 'on' : ''}" aria-pressed="${p === platform}" data-action="clips-platform" data-platform="${esc(p)}">${p ? esc(nameOf(p)) : 'All platforms'}</button>`).join('')}</div>` : ''}
     </div>
     ${st.error ? `<p class="callout warn">${icon('cloud')}<span>${esc(st.error)}</span></p>` : ''}
-    ${s.disconnected.length ? `<p class="callout warn">${icon('x')}<span><b>${s.disconnected.length} channel${s.disconnected.length === 1 ? ' needs' : 's need'} reconnecting</b> in Post for Me: ${s.disconnected.map((a) => `${esc(handle(a))} (${esc(nameOf(a.platform))})`).join(', ')}. No numbers can be loaded for ${s.disconnected.length === 1 ? 'it' : 'them'} until then.</span></p>` : ''}
-    ${data.skipped?.length ? `<p class="callout warn">${icon('clock')}<span>Could not load ${data.skipped.map((a) => `${esc(a.username ? '@' + a.username : a.id)} (${esc(nameOf(a.platform))})`).join(', ')} this time. ${esc(data.skipped[0].reason)}</span></p>` : ''}
+    ${s.broken.length ? `<p class="callout warn">${icon('x')}<span><b>${s.broken.length} channel${s.broken.length === 1 ? ' is' : 's are'} not getting your clips</b>: ${s.broken.map((a) => `${esc(handle(a))} (${esc(nameOf(a.platform))})`).join(', ')}. ${s.broken.some((a) => a.reconnect) ? `Reconnect ${s.broken.length === 1 ? 'it' : 'them'} in Post for Me under Social Accounts.` : 'See Needs attention below.'}</span></p>` : ''}
+    ${later.length ? `<p class="callout warn">${icon('clock')}<span>Could not load ${later.map((a) => `${esc(a.username ? '@' + a.username : a.id)} (${esc(nameOf(a.platform))})`).join(', ')} this time. ${esc(later[0].reason)}</span></p>` : ''}
 
     <div class="grid">
       ${tile('Views', compact(t.views), `${compact(t.avgViews)} per clip on average`, 'trend')}
@@ -164,9 +168,9 @@ function dashboard(data, st) {
         <div class="table-wrap"><table class="table">
           <thead><tr><th class="left">Channel</th>${th('clips', 'Clips')}${th('views', 'Views')}${th('avgViews', 'Avg / clip')}${th('likes', 'Likes')}${th('comments', 'Comments')}${th('shares', 'Shares')}${th('rate', 'Eng. rate')}${th('daysSincePost', 'Last clip')}</tr></thead>
           <tbody>${sorted.map((a) => `<tr data-key="ch-${esc(a.id)}">
-            <td class="left"><span class="chan">${avatar(a)}<span><b>${esc(handle(a))}</b><small>${esc(nameOf(a.platform))}${a.status !== 'connected' ? ' · <em class="bad">disconnected</em>' : ''}${a.perWeek != null && a.clips ? ` · ${a.perWeek.toFixed(1)} clips a week` : ''}</small></span></span></td>
+            <td class="left"><span class="chan">${avatar(a)}<span><b>${esc(handle(a))}</b><small>${esc(nameOf(a.platform))}${a.broken ? ` · <em class="bad">${a.status !== 'connected' ? 'disconnected' : 'posts failing'}</em>` : ''}${a.perWeek != null && a.clips ? ` · ${a.perWeek.toFixed(1)} clips a week` : ''}${a.posted?.failed ? ` · ${a.posted.failed} of ${a.posted.checked} posts failed` : ''}</small></span></span></td>
             <td>${a.clips}</td><td><b>${compact(a.views)}</b></td><td>${compact(a.avgViews)}</td><td>${compact(a.likes)}</td><td>${compact(a.comments)}</td><td>${compact(a.shares)}</td>
-            <td>${a.views ? pct(a.rate) : '–'}</td><td class="${a.status === 'connected' && (a.daysSincePost == null || a.daysSincePost > 3) ? 'bad' : ''}">${esc(daysAgo(a.daysSincePost))}</td>
+            <td>${a.views ? pct(a.rate) : '–'}</td><td class="${a.broken || a.daysSincePost == null || a.daysSincePost > 3 ? 'bad' : ''}">${esc(daysAgo(a.daysSincePost))}</td>
           </tr>`).join('') || `<tr><td class="left" colspan="9">No channels are connected to Post for Me yet.</td></tr>`}</tbody>
         </table></div>
       </section>
@@ -184,20 +188,24 @@ function dashboard(data, st) {
       <section class="card c-6">
         <header class="card-head"><h3>Posting queue</h3><span class="muted">in Post for Me</span></header>
         ${pipe ? `<div class="kv four"><div><span>Scheduled</span><b>${pipe.scheduled ?? '–'}</b></div><div><span>Processing</span><b>${pipe.processing ?? '–'}</b></div><div><span>Drafts</span><b>${pipe.draft ?? '–'}</b></div><div><span>Published</span><b>${pipe.processed ?? '–'}</b></div></div>
-          <p class="muted top-gap">${pipe.recent.failed ? `<b class="bad">${pipe.recent.failed}</b> of the last ${pipe.recent.checked} posts failed.` : pipe.recent.checked ? `All of the last ${pipe.recent.checked} posts went out without errors.` : 'Nothing has been published through Post for Me yet.'}</p>
-          ${pipe.failures.length ? `<div class="list flush top-gap">${pipe.failures.slice(0, 6).map((f, i) => {
-            const a = data.accounts.find((x) => x.id === f.account);
-            return `<div class="row" data-key="fail-${i}"><span class="txn-ic bad">${icon('x')}</span><span class="row-main"><span class="row-title wraps">${esc(f.reason)}</span><span class="row-meta"><span class="chip">${esc(a ? `${handle(a)} · ${nameOf(a.platform)}` : 'Unknown channel')}</span></span></span></div>`;
+          <p class="muted top-gap">${!sent ? 'Nothing has been published through Post for Me yet.' : failed ? `<b class="bad">${failed}</b> of the last ${sent} posts sent to your channels failed (${pct(failed / sent)}).` : `All of the last ${sent} posts sent to your channels went out.`}</p>
+          ${failed ? `<div class="stack top-gap">${[...data.health].filter((h) => h.checked).sort((x, y) => y.failed - x.failed).map((h) => {
+            const a = data.accounts.find((x) => x.id === h.account);
+            return `<div class="macro" data-key="sent-${esc(h.account)}">
+              <div class="macro-top"><span><b>${esc(a ? handle(a) : 'A removed channel')}</b>${a ? ` · ${esc(nameOf(a.platform))}` : ''}</span><span>${h.failed ? `<b class="bad">${h.failed} failed</b> · ` : ''}${h.ok} posted</span></div>
+              <div class="meter ${h.failed ? 'bad' : ''}"><i style="transform:scaleX(${clamp(h.ok / h.checked).toFixed(3)})"></i></div></div>`;
           }).join('')}</div>` : ''}` : '<p class="muted pad">Queue details could not be loaded this time.</p>'}
       </section>
 
       <section class="card c-6">
-        <header class="card-head"><h3>Needs attention</h3><span class="muted">connected channels gone quiet</span></header>
-        <div class="list flush">${s.quiet.map((a) => `<div class="row" data-key="quiet-${esc(a.id)}">${avatar(a)}<span class="row-main"><span class="row-title">${esc(handle(a))}</span><span class="row-meta"><span class="chip">${esc(nameOf(a.platform))}</span></span></span><b class="bad">${esc(daysAgo(a.daysSincePost))}</b></div>`).join('')
-          || `<p class="muted pad">Every connected channel has posted in the last three days.</p>`}</div>
+        <header class="card-head"><h3>Needs attention</h3><span class="muted">${s.broken.length ? 'channels that are not working' : 'working channels gone quiet'}</span></header>
+        <div class="list flush">${s.broken.map((a) => `<div class="row" data-key="broken-${esc(a.id)}">${avatar(a)}<span class="row-main"><span class="row-title">${esc(handle(a))}</span>
+            <span class="row-sub wraps">${esc(a.why)}.${a.posted?.failed ? ` ${a.posted.failed} of ${a.posted.checked} posts failed, ${since(a.failedSince)}.` : ''}${a.reconnect ? ' Reconnect it in Post for Me.' : ''}</span>
+            <span class="row-meta"><span class="chip">${esc(nameOf(a.platform))}</span></span></span><b class="bad">${a.reconnect ? 'Reconnect' : 'Failing'}</b></div>`).join('')}${s.quiet.map((a) => `<div class="row" data-key="quiet-${esc(a.id)}">${avatar(a)}<span class="row-main"><span class="row-title">${esc(handle(a))}</span><span class="row-meta"><span class="chip">${esc(nameOf(a.platform))}</span></span></span><b class="bad">${esc(daysAgo(a.daysSincePost))}</b></div>`).join('')
+          || (s.broken.length ? '' : `<p class="muted pad">Every channel is posting and has had a clip in the last three days.</p>`)}</div>
       </section>
     </div>
-    <p class="foot-note">Numbers come from each platform through Post for Me and cover the latest ${data.posts.length ? 'clips' : 'posts'} on each channel (up to 100 per channel). <button class="link inline" data-action="clips-disconnect">Disconnect Post for Me</button></p>`;
+    <p class="foot-note">Numbers come from each platform through Post for Me and cover the latest ${data.posts.length ? 'clips' : 'posts'} on each channel (up to 300 per channel). Clips on channels whose platform sends no numbers are still counted. <button class="link inline" data-action="clips-disconnect">Disconnect Post for Me</button></p>`;
 }
 
 export default {
