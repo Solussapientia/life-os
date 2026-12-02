@@ -4,7 +4,8 @@ import { emptyStamps, merge, LISTS } from './merge.js';
 import { newCode, cleanCode, validCode, formatCode, deriveKeys, open } from './crypto.js';
 import { Replica, syncRound, SyncError } from './replica.js';
 
-export const SERVER = 'https://life-os-sync.solussapientia-5cb.workers.dev';
+import { SERVER } from '../config.js';
+export { SERVER };
 const K = { cfg: 'lifeos:sync', stamps: 'lifeos:sync-stamps' };
 const POLL = 8000;          // how often to look for changes from other devices while the app is open
 const SEND_AFTER = 1500;    // how long to wait after an edit before sending it
@@ -128,9 +129,9 @@ export function syncNow() {
 }
 
 /** Turn sync on for the first time. Returns the new status, including the code to enter on other devices. */
-export async function startSync() {
+export async function startSync(code = newCode()) {
   if (cfg()) return syncInfo();
-  write(K.cfg, { code: newCode(), version: 0, dirty: true, last: 0 });
+  write(K.cfg, { code: cleanCode(code), version: 0, dirty: true, last: 0 });
   replica.begin(2);
   setStatus('syncing');
   try { await syncNow(); } catch { /* stays on and retries by itself */ }
@@ -168,6 +169,16 @@ export async function joinSync(codeText, mode = 'merge') {
   setStatus('ok');
   syncNow().catch(() => {});
   return syncInfo();
+}
+
+/** Is there already synced data stored under this code? */
+export async function codeExists(codeText) {
+  const k = await keysFor(cleanCode(codeText));
+  let probe;
+  try { probe = await net(k).get(0); } catch { throw new SyncError('offline', 'Could not reach the sync server. Check your connection and try again.'); }
+  if (probe.status === 200) return true;
+  if (probe.status === 404) return false;
+  throw new SyncError('server', `The sync server answered with an error (${probe.status}).`);
 }
 
 /** Turn sync off on this device. With `cloud`, also delete the encrypted copy from the server. */

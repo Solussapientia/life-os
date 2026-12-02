@@ -1,5 +1,6 @@
 import { state, update, emit, replaceState, flush, dateKey, unit, fromKg, toKg } from '../store.js';
-import { esc, icon, toast, confirmSheet, seg, openSheet, closeSheet, invalid, copyText, $ } from '../ui.js';
+import { esc, icon, toast, confirmSheet, seg, openSheet, closeSheet, invalid, copyText, GOOGLE_G, $ } from '../ui.js';
+import { account, googleReady, signIn, signOut, forgetAccount } from '../account.js';
 import { syncInfo, startSync, joinSync, stopSync, syncNow, hasData } from '../sync/sync.js';
 
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -10,6 +11,39 @@ const CURRENCIES = ['USD', 'EUR', 'GBP', 'CAD', 'AUD', 'JPY', 'INR', 'CHF', 'MXN
 let showCode = false;
 const fmtSynced = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
 const PILL = { ok: ['ok', 'Synced'], syncing: ['busy', 'Syncing…'], offline: ['warn', 'Offline, will retry'], error: ['bad', 'Problem'], off: ['off', 'Off'] };
+
+let codeOptions = false; // show the sync-code route to someone who is not signed in
+
+/** The top card: the Google account when sign-in is available, otherwise sync by code. */
+function accountCard() {
+  const me = account();
+  const i = syncInfo();
+  if (!me) {
+    if (!googleReady()) return syncCard();
+    return `<section class="card c-12 sync-card" data-key="account">
+      <header class="card-head"><h3>Your account</h3><span class="pill off">Signed out</span></header>
+      <p class="muted">Sign in to keep everything in your own account. Your tasks, logs and settings then appear on every device you sign in on, and what your AI agent does reaches all of them.${i.on ? ' This device is syncing with a code; signing in moves that data into your account.' : ''}</p>
+      <div class="btn-row wrap">
+        <button class="btn google" data-action="account-signin">${GOOGLE_G}<span>Sign in with Google</span></button>
+        ${i.on ? '' : `<button class="btn ghost" data-action="sync-options">${codeOptions ? 'Hide sync code options' : 'Use a sync code instead'}</button>`}
+      </div>
+    </section>${i.on || codeOptions ? syncCard() : ''}`;
+  }
+  const [cls, label] = PILL[i.state] || PILL.off;
+  return `<section class="card c-12 sync-card" data-key="account">
+    <header class="card-head"><h3>Your account</h3><span class="pill ${cls}">${i.on ? label : 'Not syncing'}</span></header>
+    <div class="who">${me.picture ? `<img class="avatar" src="${esc(me.picture)}" alt="" referrerpolicy="no-referrer">` : `<span class="avatar">${esc((me.name || me.email || '?')[0].toUpperCase())}</span>`}
+      <div><b>${esc(me.name || me.email)}</b><span class="muted">${esc(me.email)}</span></div></div>
+    ${i.on
+      ? `<p class="muted">${i.last ? `Last saved to your account at ${esc(fmtSynced.format(i.last))}` : 'Not saved yet'}${i.pending ? ' · changes waiting to send' : ''}${i.state === 'error' && i.error ? ` · ${esc(i.error)}` : ''}. Sign in with the same Google account on another device to see the same data there.</p>`
+      : `<p class="callout warn">${icon('cloud')}<span>${esc(i.error || 'This device is not saving to your account.')} Sign in again to reconnect.</span></p>`}
+    <div class="btn-row wrap">
+      ${i.on ? `<button class="btn soft" data-action="sync-now">${icon('habits')}<span>Sync now</span></button>` : `<button class="btn google" data-action="account-signin">${GOOGLE_G}<span>Sign in again</span></button>`}
+      <button class="btn ghost" data-action="account-signout">Sign out</button>
+      ${i.on ? `<button class="btn ghost" data-action="account-delete">Delete my cloud data</button>` : ''}
+    </div>
+  </section>`;
+}
 
 function syncCard() {
   const i = syncInfo();
@@ -95,7 +129,7 @@ export default {
           </div>
         </section>
 
-        ${syncCard()}
+        ${accountCard()}
 
         <section class="card c-6">
           <header class="card-head"><h3>${installed ? 'Installed' : 'Add to Home Screen'}</h3></header>
@@ -109,7 +143,7 @@ export default {
 
         <section class="card c-6">
           <header class="card-head"><h3>Your data</h3></header>
-          <p class="muted">Everything is stored on this device${syncInfo().on ? ', with an encrypted copy kept in sync' : ''}. Export a backup to keep a copy of your own.</p>
+          <p class="muted">Everything is stored on this device${account() ? ' and saved to your account' : syncInfo().on ? ', with an encrypted copy kept in sync' : ''}. Export a backup to keep a copy of your own.</p>
           <div class="btn-row wrap">
             <button class="btn soft" data-action="data-export">${icon('download')}<span>Export backup</span></button>
             <label class="btn soft">${icon('upload')}<span>Import backup</span><input type="file" accept="application/json,.json" hidden data-change="data-import"></label>
@@ -117,10 +151,28 @@ export default {
           </div>
         </section>
       </div>
-      <p class="foot-note">Life OS · ${syncInfo().on ? 'your data is encrypted before it leaves this device' : 'your data never leaves this device'}</p>`;
+      <p class="foot-note">Life OS · ${account() ? 'your data is saved to your account' : syncInfo().on ? 'your data is encrypted before it leaves this device' : 'your data never leaves this device'}</p>`;
   },
 
   actions: {
+    'account-signin': () => signIn(),
+    'sync-options'() { codeOptions = !codeOptions; emit(); },
+    async 'account-signout'() {
+      if (!(await confirmSheet({ title: 'Sign out?', message: 'Your data stays safe in your account. The copy on this device is removed, and comes back when you sign in again.', confirm: 'Sign out' }))) return;
+      try { await signOut(); }
+      catch (e) {
+        if (e.code !== 'unsaved') { toast(e.message); return; }
+        if (!(await confirmSheet({ title: 'Some changes are not saved', message: 'This device could not reach your account, so its latest changes exist only here. Signing out now loses them.', confirm: 'Sign out anyway' }))) return;
+        await signOut({ force: true });
+      }
+      toast('Signed out');
+      emit();
+    },
+    async 'account-delete'() {
+      if (!(await confirmSheet({ title: 'Delete your cloud data?', message: 'This deletes the copy stored in your account and signs you out. What is on this device stays here, on this device only. Other devices keep what they have but stop syncing.', confirm: 'Delete' }))) return;
+      try { await stopSync({ cloud: true }); forgetAccount(); toast('Cloud data deleted'); } catch (e) { toast(e.message); }
+      emit();
+    },
     async 'sync-start'(el) {
       el.disabled = true;
       await startSync();

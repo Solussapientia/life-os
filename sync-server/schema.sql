@@ -27,3 +27,15 @@ CREATE TABLE IF NOT EXISTS commands (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS commands_doc ON commands (doc_id, status);
+
+-- Google accounts. `code` is the person's sync code: signing in on any device hands it back,
+-- and the device then syncs with it. `sub` is Google's permanent id for the account.
+CREATE TABLE IF NOT EXISTS users (
+  sub        TEXT PRIMARY KEY,
+  email      TEXT NOT NULL,
+  name       TEXT NOT NULL DEFAULT '',
+  picture    TEXT NOT NULL DEFAULT '',
+  code       TEXT NOT NULL UNIQUE,
+  created_at INTEGER NOT NULL,
+  last_login INTEGER NOT NULL
+);

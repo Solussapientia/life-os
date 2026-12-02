@@ -3,6 +3,13 @@ main = "worker.js"
 compatibility_date = "2026-11-01"
 workers_dev = true
 
+[vars]
+# The OAuth client ID from Google Cloud for "Sign in with Google" (public, not a secret).
+# While empty, sign-in is switched off. It must match GOOGLE_CLIENT_ID in js/config.js.
+GOOGLE_CLIENT_ID = ""
+# Optional: comma-separated email addresses that may sign in. Empty means any Google account.
+ALLOWED_EMAILS = ""
+
 [[d1_databases]]
 binding = "DB"
 database_name = "life-os-sync"

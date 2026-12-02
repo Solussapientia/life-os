@@ -1,6 +1,7 @@
 // Life OS shell: sidebar, routing, rendering loop, theme, install plumbing.
 import { state, update, on, emit, flush, dateKey, dueTasks } from './store.js';
-import { esc, icon, $, patch, setHTML, haptic, openSheet, toast } from './ui.js';
+import { esc, icon, $, patch, setHTML, haptic, openSheet, toast, chooseSheet, GOOGLE_G } from './ui.js';
+import { takeReply, finishSignIn, onAccount, googleReady, account } from './account.js';
 import dashboard from './views/dashboard.js';
 import tasks from './views/tasks.js';
 import nutrition from './views/nutrition.js';
@@ -298,7 +299,9 @@ function welcome() {
     cancel: null,
     body: `
       <div class="welcome"><svg class="logo" aria-hidden="true"><use href="#logo"/></svg>
-        <p>One calm place for your day: tasks, nutrition, habits, finances, notes and your businesses. Everything stays on this device.</p></div>
+        <p>One calm place for your day: tasks, nutrition, habits, finances, notes and your businesses.${googleReady() ? '' : ' Everything stays on this device.'}</p></div>
+      ${googleReady() ? `<button type="button" class="btn google wide" data-action="account-signin">${GOOGLE_G}<span>Sign in with Google</span></button>
+        <p class="or"><span>or set up this device without an account</span></p>` : ''}
       <label class="field"><span>What should we call you?</span><input name="name" placeholder="First name" autocomplete="given-name" enterkeyhint="done"></label>
       <label class="field"><span>Daily calorie goal</span><input name="cal" value="${state.settings.calGoal}" inputmode="numeric" pattern="[0-9]*"><em>kcal</em></label>`,
     onSubmit(d) {
@@ -313,6 +316,8 @@ function welcome() {
 }
 
 /* ---------- boot ---------- */
+const authReply = takeReply(); // Google sends the person back here with its answer in the address
+onAccount(emit);
 applyTheme();
 navigate();
 tick();
@@ -322,7 +327,15 @@ function reveal() {
   booted = true;
   $('#boot')?.classList.add('out');
   setTimeout(() => $('#boot')?.remove(), 700);
-  setTimeout(() => { if (!state.onboarded) welcome(); }, 350);
+  setTimeout(() => { if (!state.onboarded && !authReply && !account()) welcome(); }, 350);
+  // Back from Google: finish signing in.
+  if (authReply) {
+    finishSignIn(authReply, () => chooseSheet({
+      title: 'This device already has data',
+      message: 'Your account has data too. What should happen to what is on this device?',
+      options: [['merge', 'Combine both', 'Keep what is here and add it to your account.'], ['replace', 'Use my account only', 'Remove what is on this device and load your account.']],
+    })).then((me) => toast(`Signed in as ${me.email}`)).catch((e) => toast(e.message)).finally(emit);
+  }
 }
 // Lift the launch screen once the first frame is painted (with a timer fallback).
 requestAnimationFrame(() => requestAnimationFrame(reveal));

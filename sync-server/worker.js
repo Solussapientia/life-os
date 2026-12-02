@@ -19,11 +19,20 @@
 //      GET      /v1/docs/:id/inbox?wait=      device: wait for commands (long poll)
 //      POST     /v1/docs/:id/inbox/results    device: hand back replies
 //
+// 3. Accounts. "Sign in with Google" gives each person their own storage: the first time someone
+//    signs in, a sync code is made for them and kept here; every later sign-in, on any device,
+//    hands the same code back, and the app syncs with it as in (1). Because this server keeps the
+//    code, data belonging to an account is not hidden from whoever runs this server.
+//
+//      POST /v1/auth/google   { id_token, nonce, adopt? } -> { code, email, name, picture, new }
+//
 // Device routes carry "Authorization: Bearer <token>" and are limited to the app's own origins.
+import { verifyGoogleToken, googleKey, AuthError } from './google.js';
 
 const ORIGINS = new Set(['https://solussapientia.github.io', 'http://localhost:4174', 'http://127.0.0.1:4174']);
 const MAX_BODY = 1_900_000;   // D1 holds at most 2 MB in one value
 const MAX_DOCS = 50;          // this is a personal server; refuse to become a public dumping ground
+const MAX_USERS = 50;         // accounts that may sign in with Google
 const MAX_COMMAND = 20_000;   // characters in one command
 const MAX_QUEUE = 100;        // commands waiting for a device
 const CLAIM_TTL = 120_000;    // a collected command that got no reply is offered again after this
@@ -33,6 +42,13 @@ const STEP = 700;             // how often a waiting request looks again (stays 
 
 const sha256 = async (text) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, '0')).join('');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const CODE_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
+function newCode() {
+  let out = '';
+  while (out.length < 20) for (const b of crypto.getRandomValues(new Uint8Array(32))) if (b < 248 && out.length < 20) out += CODE_ALPHABET[b % 31];
+  return out;
+}
+const validCode = (c) => typeof c === 'string' && c.length === 20 && [...c].every((ch) => CODE_ALPHABET.includes(ch));
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, Number.isFinite(n) ? n : lo));
 
 /* ---------- the agent's side ---------- */
@@ -121,7 +137,7 @@ export default {
       'Access-Control-Allow-Origin': origin && ORIGINS.has(origin) ? origin : 'https://solussapientia.github.io',
       'Access-Control-Allow-Methods': 'GET, PUT, POST, DELETE, OPTIONS',
       'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Have, X-Base',
-      'Access-Control-Expose-Headers': 'X-Version',
+      'Access-Control-Expose-Headers': 'X-Version, X-Auth-Error',
       'Access-Control-Max-Age': '86400',
       'Cache-Control': 'no-store',
       Vary: 'Origin',
@@ -134,6 +150,34 @@ export default {
       if (origin && !ORIGINS.has(origin)) return say(403, 'origin not allowed');
       if (request.method === 'OPTIONS') return reply(204);
       if (url.pathname === '/') return reply(200, 'Life OS sync server', { 'Content-Type': 'text/plain' });
+
+      /* --- accounts --- */
+      if (url.pathname === '/v1/auth/google') {
+        if (request.method !== 'POST') return say(405, 'method not allowed');
+        if (!env.GOOGLE_CLIENT_ID) return say(503, 'google sign-in is not set up');
+        const body = await request.json().catch(() => null);
+        let who;
+        try { who = await verifyGoogleToken(body?.id_token, { clientId: env.GOOGLE_CLIENT_ID, getKey: googleKey, nonce: body?.nonce ?? '' }); }
+        catch (e) { if (e instanceof AuthError) return say(401, e.message, { 'X-Auth-Error': e.code }); throw e; }
+        const allowed = (env.ALLOWED_EMAILS || '').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean);
+        if (allowed.length && !allowed.includes(who.email.toLowerCase())) return say(403, 'this Google account is not allowed here');
+        const db = env.DB;
+        const now = Date.now();
+        let user = await db.prepare('SELECT code FROM users WHERE sub = ?').bind(who.sub).first();
+        const isNew = !user;
+        if (!user) {
+          const { n } = await db.prepare('SELECT COUNT(*) AS n FROM users').first();
+          if (n >= MAX_USERS) return say(507, 'no more accounts can be created');
+          // A device that was already syncing with a code can bring that data into the new account.
+          let code = validCode(body?.adopt) ? body.adopt : newCode();
+          if (await db.prepare('SELECT 1 AS x FROM users WHERE code = ?').bind(code).first()) code = newCode();
+          await db.prepare('INSERT INTO users (sub, email, name, picture, code, created_at, last_login) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(sub) DO NOTHING').bind(who.sub, who.email, who.name, who.picture, code, now, now).run();
+          user = await db.prepare('SELECT code FROM users WHERE sub = ?').bind(who.sub).first();
+        } else {
+          await db.prepare('UPDATE users SET email = ?, name = ?, picture = ?, last_login = ? WHERE sub = ?').bind(who.email, who.name, who.picture, now, who.sub).run();
+        }
+        return json(200, { code: user.code, email: who.email, name: who.name, picture: who.picture, new: isNew });
+      }
 
       const match = url.pathname.match(/^\/v1\/docs\/([0-9a-f]{32})(\/agent|\/inbox|\/inbox\/results)?$/);
       if (!match) return say(404, 'not found');
