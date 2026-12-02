@@ -128,10 +128,10 @@ export function refreshClips() {
       let health = [];
       try {
         const results = [];
-        for (let offset = 0, page = 0; offset != null && page < RESULT_PAGES; page++) {
-          const d = await call(`results?offset=${offset}`);
-          results.push(...d.results);
-          offset = d.next;
+        for (let base = 0, more = true; more && base < RESULT_PAGES * 50; base += 200) { // four pages at a time
+          const pages = await Promise.all([0, 50, 100, 150].map((o) => call(`results?offset=${base + o}`)));
+          for (const d of pages) results.push(...d.results);
+          more = pages.at(-1).next != null;
         }
         health = healthOf(results);
         for (const r of results) {

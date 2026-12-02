@@ -35,7 +35,8 @@
 //      DELETE /v1/docs/:id/clips/key
 //      GET    /v1/docs/:id/clips/accounts   -> connected social accounts
 //      GET    /v1/docs/:id/clips/feed?account=&cursor=   -> one page of an account's posts with numbers
-//      GET    /v1/docs/:id/clips/pipeline   -> scheduled / processing counts and recent failures
+//      GET    /v1/docs/:id/clips/pipeline   -> scheduled / processing / published counts
+//      GET    /v1/docs/:id/clips/results    -> every publishing attempt (channel, went out or not, why), 50 posts a page
 //
 // Device routes carry "Authorization: Bearer <token>" and are limited to the app's own origins.
 import { verifyGoogleToken, googleKey, AuthError } from './google.js';
@@ -213,7 +214,7 @@ export default {
         return json(200, { code: user.code, email: who.email, name: who.name, picture: who.picture, new: isNew });
       }
 
-      const match = url.pathname.match(/^\/v1\/docs\/([0-9a-f]{32})(\/agent|\/inbox|\/inbox\/results|\/clips\/(?:status|key|accounts|feed|pipeline))?$/);
+      const match = url.pathname.match(/^\/v1\/docs\/([0-9a-f]{32})(\/agent|\/inbox|\/inbox\/results|\/clips\/(?:status|key|accounts|feed|pipeline|results))?$/);
       if (!match) return say(404, 'not found');
       const id = match[1], part = match[2] || '';
       const token = (request.headers.get('Authorization') || '').match(/^Bearer ([0-9a-f]{64})$/)?.[1];
