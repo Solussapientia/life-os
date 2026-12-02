@@ -32,8 +32,12 @@ async function call(path, init = {}) {
   const a = await syncAuth();
   if (!a) throw new ClipsError('signed_out', 'Sign in with Google first. Clip stats belong to your account.');
   let r;
-  try { r = await fetch(`${a.url}/clips/${path}`, { ...init, headers: { ...a.headers, ...(init.headers || {}) }, cache: 'no-store' }); }
-  catch { throw new ClipsError('offline', 'Could not reach the Life OS server. Check your connection.'); }
+  for (let attempt = 0; ; attempt++) {
+    try { r = await fetch(`${a.url}/clips/${path}`, { ...init, headers: { ...a.headers, ...(init.headers || {}) }, cache: 'no-store' }); }
+    catch { throw new ClipsError('offline', 'Could not reach the Life OS server. Check your connection.'); }
+    if (r.status !== 429 || attempt >= 2) break;
+    await new Promise((done) => setTimeout(done, attempt ? 3000 : 1200)); // Post for Me asked us to slow down; wait and ask again
+  }
   if (r.ok) return r.status === 204 ? null : r.json();
   const said = (await r.json().catch(() => ({}))).error || '';
   if (r.status === 404 && path !== 'status') throw new ClipsError(/no such document/.test(said) ? 'not_saved' : 'not_connected', /no such document/.test(said) ? 'Your account has not finished its first sync yet. Try again in a moment.' : 'Post for Me is not connected yet.');
