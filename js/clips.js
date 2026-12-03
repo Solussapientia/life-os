@@ -120,7 +120,7 @@ export function refreshClips() {
           set({ progress: `Loaded ${++done} of ${accounts.filter((x) => x.status === 'connected').length} channels…` });
         }
       };
-      await Promise.all([worker(), worker(), worker()]); // three channels at a time
+      await Promise.all([worker(), worker()]); // two channels at a time, to stay under Post for Me's rate limit
       // The same clip can come back twice across pages; keep one.
       const seen = new Set();
       const unique = posts.filter((p) => { const k = `${p.account}:${p.id}`; if (seen.has(k)) return false; seen.add(k); return true; });
@@ -132,8 +132,8 @@ export function refreshClips() {
       let health = [];
       try {
         const results = [];
-        for (let base = 0, more = true; more && base < RESULT_PAGES * 50; base += 200) { // four pages at a time
-          const pages = await Promise.all([0, 50, 100, 150].map((o) => call(`results?offset=${base + o}`)));
+        for (let base = 0, more = true; more && base < RESULT_PAGES * 50; base += 100) { // two pages at a time
+          const pages = await Promise.all([0, 50].map((o) => call(`results?offset=${base + o}`)));
           for (const d of pages) results.push(...d.results);
           more = pages.at(-1).next != null;
         }
