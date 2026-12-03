@@ -2,6 +2,7 @@ import { state, update, uid, dateKey, addDays, fmtDay, doneOn, sortTasks, areaIn
 import { esc, icon, openSheet, haptic, invalid, seg, empty } from '../ui.js';
 
 let filter = 'today';
+let area = ''; // '' = every area
 
 const find = (id) => state.tasks.find((t) => t.id === id);
 
@@ -65,13 +66,17 @@ export default {
 
   render() {
     const today = dateKey();
-    const open = state.tasks.filter((t) => !t.done);
+    const areas = [['personal', 'Personal'], ...state.businesses.map((b) => [b.id, b.name])];
+    if (area && !areas.some(([id]) => id === area)) area = '';
+    const inArea = (t) => !area || (t.area || 'personal') === area;
+    const all = state.tasks.filter(inArea);
+    const open = all.filter((t) => !t.done);
     const overdue = sortTasks(open.filter((t) => t.due && t.due < today));
     const dueToday = sortTasks(open.filter((t) => t.due === today));
     const upcoming = sortTasks(open.filter((t) => t.due > today));
     const anytime = sortTasks(open.filter((t) => !t.due));
-    const doneToday = state.tasks.filter((t) => doneOn(t, today));
-    const done = state.tasks.filter((t) => t.done).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
+    const doneToday = all.filter((t) => doneOn(t, today));
+    const done = all.filter((t) => t.done).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
 
     const tabs = [
       ['today', 'Today', overdue.length + dueToday.length],
@@ -98,20 +103,59 @@ export default {
     }
 
     const left = overdue.length + dueToday.length;
+    // Side panel: where the open work sits, the week so far, and what is coming.
+    const openAll = state.tasks.filter((t) => !t.done);
+    const perArea = areas.map(([id, label]) => ({ id, label, color: areaInfo(id).color, n: openAll.filter((t) => (t.area || 'personal') === id).length }));
+    const mostOpen = Math.max(1, ...perArea.map((a) => a.n));
+    const week = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6));
+    const perDay = week.map((d) => all.filter((t) => doneOn(t, d)).length);
+    const peak = Math.max(3, ...perDay);
+    const next = upcoming.slice(0, 4);
+    const high = open.filter((t) => t.prio === 3).length;
+
     return `
-      <div class="page-head">
-        <p>${left ? `<b>${left}</b> due today${overdue.length ? ` · <b class="bad">${overdue.length}</b> overdue` : ''}` : 'All clear for today'} · ${doneToday.length} completed</p>
-        <button class="btn primary" data-action="task-new" aria-label="New task">${icon('plus')}<span>New task</span></button>
+      <div class="toolbar">
+        <form class="quick" data-form="task-quick" ${area ? `data-area="${esc(area)}"` : ''}>
+          ${icon('plus')}
+          <input name="title" placeholder="Add a task and press Enter" aria-label="Add a task" enterkeyhint="done" autocomplete="off">
+          <button class="btn soft sm" type="submit">Add</button>
+        </form>
+        <button class="btn primary" data-action="task-new" ${area ? `data-area="${esc(area)}"` : ''} aria-label="New task with details">${icon('plus')}<span>With details</span></button>
       </div>
-      <form class="quick" data-form="task-quick">
-        ${icon('plus')}
-        <input name="title" placeholder="Add a task and press Enter" aria-label="Add a task" enterkeyhint="done" autocomplete="off">
-        <button class="btn soft sm" type="submit">Add</button>
-      </form>
-      <div class="tabs" role="tablist" style="--n:${tabs.length};--i:${active}">
-        ${tabs.map(([id, label, n]) => `<button role="tab" aria-selected="${id === filter}" class="${id === filter ? 'on' : ''}" data-action="task-filter" data-filter="${id}">${label}<span>${n}</span></button>`).join('')}
-      </div>
-      <div class="card list">${list}</div>`;
+      <div class="split">
+        <div class="split-main">
+          <div class="tabs" role="tablist" style="--n:${tabs.length};--i:${active}">
+            ${tabs.map(([id, label, n]) => `<button role="tab" aria-selected="${id === filter}" class="${id === filter ? 'on' : ''}" data-action="task-filter" data-filter="${id}">${label}<span>${n}</span></button>`).join('')}
+          </div>
+          <div class="card list">${list}</div>
+        </div>
+        <aside class="split-side">
+          <section class="card">
+            <header class="card-head"><h3>Right now</h3><span class="muted">${area ? esc(areaInfo(area).label) : 'All areas'}</span></header>
+            <div class="kv four">
+              <div><span>Due today</span><b>${dueToday.length}</b></div>
+              <div><span>Overdue</span><b class="${overdue.length ? 'bad' : ''}">${overdue.length}</b></div>
+              <div><span>High priority</span><b>${high}</b></div>
+              <div><span>Done today</span><b>${doneToday.length}</b></div>
+            </div>
+          </section>
+          <section class="card">
+            <header class="card-head"><h3>Areas</h3>${area ? `<button class="link" data-action="task-area" data-area="">Show all</button>` : '<span class="muted">open tasks</span>'}</header>
+            <div class="stack tight">${perArea.map((a) => `<button class="macro pick ${a.id === area ? 'on' : ''}" data-action="task-area" data-area="${esc(a.id)}" aria-pressed="${a.id === area}" data-key="area-${esc(a.id)}">
+              <div class="macro-top"><span><i class="dot" style="background:${esc(a.color)}"></i> ${esc(a.label)}</span><b>${a.n}</b></div>
+              <div class="meter"><i style="transform:scaleX(${(a.n / mostOpen).toFixed(3)});background:${esc(a.color)}"></i></div>
+            </button>`).join('')}</div>
+          </section>
+          <section class="card">
+            <header class="card-head"><h3>Completed, last 7 days</h3><span class="muted"><b>${perDay.reduce((x, y) => x + y, 0)}</b> done</span></header>
+            <div class="bars short">${week.map((d, i) => `<div class="bar ${d === today ? 'on' : ''}" title="${perDay[i]} done"><i style="height:${(100 * perDay[i] / peak).toFixed(1)}%"></i><span>${new Date(d + 'T12:00').toLocaleDateString(undefined, { weekday: 'narrow' })}</span></div>`).join('')}</div>
+          </section>
+          ${next.length ? `<section class="card">
+            <header class="card-head"><h3>Coming up</h3><button class="link" data-action="task-filter" data-filter="upcoming">All ${upcoming.length}</button></header>
+            <div class="list flush">${next.map((t) => `<button class="row" data-action="task-edit" data-id="${t.id}" data-key="next-${t.id}"><span class="row-main"><span class="row-title">${esc(t.title)}</span></span><span class="chip">${esc(fmtDay(t.due))}</span></button>`).join('')}</div>
+          </section>` : ''}
+        </aside>
+      </div>`;
   },
 
   actions: {
@@ -131,6 +175,7 @@ export default {
       taskSheet(null, { due, area: el.dataset.area });
     },
     'task-filter'(el) { filter = el.dataset.filter; haptic(4); update(() => {}); },
+    'task-area'(el) { area = el.dataset.area === area ? '' : el.dataset.area; haptic(4); update(() => {}); },
   },
 
   forms: {

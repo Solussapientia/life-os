@@ -55,6 +55,9 @@ export default {
           <span class="row-title">${esc(h.name)}</span>
           <span class="row-meta"><span class="chip ${st ? 'hot' : ''}">${icon('flame')}${st} day${st === 1 ? '' : 's'}</span><span class="chip">${Math.round((month / 30) * 100)}% of last 30</span></span>
         </button>
+        <div class="heat" aria-label="Last 28 days: ${lastDays(28, today).filter((d) => habitDone(h.id, d)).length} done" title="Last 28 days, oldest first">
+          ${lastDays(28, today).map((d) => `<i class="${habitDone(h.id, d) ? 'on' : ''}"></i>`).join('')}
+        </div>
         <div class="week" aria-label="Last 7 days">
           ${days.map((d) => `<button class="day ${habitDone(h.id, d) ? 'on' : ''} ${d === today ? 'today' : ''}" data-action="habit-toggle" data-id="${h.id}" data-date="${d}" aria-pressed="${habitDone(h.id, d)}" aria-label="${d}">${weekdayLetter(d)}</button>`).join('')}
         </div>
@@ -79,7 +82,10 @@ export default {
           <div class="stat-ic">${icon('target')}</div>
           <div><span class="muted">This week</span><strong>${days.reduce((a, d) => a + habitsDoneCount(d), 0)}<small> / ${total * 7} check-ins</small></strong></div>
         </section>
-        <section class="card c-12 list">${rows}</section>
+        <section class="card c-12 list">
+          <div class="list-cols"><span>Habit</span><span class="heat-label">Last 4 weeks</span><span>This week</span></div>
+          ${rows}
+        </section>
       </div>` : `<div class="card">${empty('habits', 'Build your first habit', 'Pick one small thing to do every day. Tap it off daily and watch the streak grow.',
         `<button class="btn primary" data-action="habit-new" aria-label="New habit">${icon('plus')}<span>New habit</span></button>`)}</div>`}`;
   },

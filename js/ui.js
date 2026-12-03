@@ -41,6 +41,7 @@ const I = {
   undo: '<path d="M8 6 4 10l4 4"/><path d="M4 10h10a5.500 5.500 0 0 1 0 11h-3"/>',
   wallet: '<path d="M4 7.500A2.500 2.500 0 0 1 6.500 5H17a1 1 0 0 1 1 1v2"/><path d="M4 7.500V17a2.500 2.500 0 0 0 2.500 2.500H19a1 1 0 0 0 1-1V9a1 1 0 0 0-1-1H6.500A2.500 2.500 0 0 1 4 7.500Z"/><circle cx="16" cy="13.750" r="1" fill="currentColor" stroke="none"/>',
   trend: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
+  search: '<circle cx="11" cy="11" r="6.500"/><path d="m16 16 4 4"/>',
   target: '<circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="4.500"/><circle cx="12" cy="12" r=".8" fill="currentColor"/>',
 };
 export const icon = (name, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${I[name] || ''}</svg>`;

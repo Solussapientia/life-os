@@ -149,12 +149,13 @@ b, strong { font-weight: 600; }
 .page-head p b { color: var(--text); font-weight: 500; }
 .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--gap); grid-auto-flow: dense; }
 .grid > * { grid-column: span 12; min-width: 0; }
-.c-3 { grid-column: span 3; } .c-4 { grid-column: span 4; } .c-5 { grid-column: span 5; } .c-6 { grid-column: span 6; }
+.c-2 { grid-column: span 2; } .c-3 { grid-column: span 3; } .c-4 { grid-column: span 4; } .c-5 { grid-column: span 5; } .c-6 { grid-column: span 6; }
 .c-7 { grid-column: span 7; } .c-8 { grid-column: span 8; }
 .tall { grid-row: span 2; }
 .grid > .card { display: flex; flex-direction: column; }
 .grid > .card.summary, .grid > .card.statline, .grid > .card.biz-hero { flex-direction: row; }
 .grid > .card > .bars { flex: 1; min-height: 110px; height: auto; }
+.grid > .card > .btn, .grid > .card > a.link, .grid > .card > button.link { align-self: flex-start; }
 @container (max-width: 979px) {
   .tall { grid-row: auto; }
   .c-5, .c-7, .c-8 { grid-column: span 12; }
@@ -278,6 +279,28 @@ button.row-main:active { opacity: .6; }
 .tabs button.on span { color: inherit; opacity: .5; }
 .tabs button span { color: var(--faint); font: 400 10.5px var(--num); font-variant-numeric: tabular-nums; }
 
+/* A page split into a main column and a narrow side panel. */
+.toolbar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.toolbar .quick { flex: 1; margin: 0; }
+.split { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--gap); align-items: start; }
+.split-side { display: grid; gap: var(--gap); }
+.split-main { min-width: 0; }
+.stack.tight { gap: 4px; }
+.macro.pick { display: block; width: 100%; padding: 7px 8px; margin: 0 -8px; width: calc(100% + 16px); border-radius: var(--r-sm); text-align: left; transition: background-color .15s; }
+.macro.pick.on { background: var(--select); }
+.macro.pick .macro-top span { display: inline-flex; align-items: center; gap: 7px; color: var(--text); }
+@container (max-width: 859px) { .split { grid-template-columns: minmax(0, 1fr); } }
+
+/* Habit history: one small square a day. */
+.heat { display: grid; grid-template-columns: repeat(14, 9px); gap: 3px; flex: none; margin-right: 18px; }
+.heat i { width: 9px; height: 9px; border-radius: 2.5px; background: var(--surface-3); }
+.heat i.on { background: var(--hc); }
+.list-cols { display: flex; align-items: center; gap: 10px; padding: 4px 6px 6px; color: var(--faint); font-size: var(--fs-xs); }
+.list-cols span:first-child { flex: 1; padding-left: 36px; }
+.list-cols .heat-label { width: 165px; margin-right: 18px; }
+.list-cols span:last-child { width: 206px; }
+@container (max-width: 759px) { .heat, .list-cols { display: none; } }
+
 /* ---------- nutrition ---------- */
 .daynav { display: flex; align-items: center; gap: 1px; padding: 2px; border-radius: 7px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); }
 .daynav .icon-btn { width: 26px; height: 26px; border-radius: 5px; }
@@ -386,6 +409,16 @@ details.ref > p { margin: 6px 0 8px; }
 }
 
 /* ---------- clip stats ---------- */
+/* Six figures across, then what needs doing, then the detail. */
+.grid > .tile.stat { order: -2; }
+.grid > .lead { order: -1; }
+.grid > .trail { order: 1; }
+.tile.c-2.stat strong { font-size: 20px; }
+.tile.c-2.stat small { min-height: 0; }
+.tile.c-2 .tile-plus { display: none; }
+.tile.c-2 .tile-top { min-height: 0; margin-bottom: 6px; }
+@container (max-width: 979px) { .c-2 { grid-column: span 4; } }
+@container (max-width: 639px) { .c-2 { grid-column: span 6; } }
 .clip-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 12px; }
 .tabs.mini.wide { width: 280px; max-width: 100%; }
 .chip.tap.on { background: var(--btn); color: var(--btn-ink); box-shadow: none; }
@@ -422,7 +455,6 @@ details.ref > p { margin: 6px 0 8px; }
 .foot-note .link.inline { font-size: inherit; color: var(--muted); }
 @container (max-width: 639px) {
   .tabs.mini.wide { width: 100%; }
-  .tile.stat { grid-column: span 6; }
   .kv.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .tile.stat strong { font-size: 22px; }
   .clip-nums small { display: none; }
@@ -699,6 +731,7 @@ button.link { cursor: pointer; }
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .3s; }
 
 @media (hover: hover) {
+  .macro.pick:hover { background: var(--hover); }
   .nav-item:hover { color: var(--chrome-text); background: rgba(255,255,255,.04); }
   .icon-btn:hover { background: var(--hover); color: var(--text); }
   .icon-btn.sm:hover { background: var(--surface-3); }
@@ -773,6 +806,10 @@ button.link { cursor: pointer; }
   .icon-btn.sm .ic { width: 16px; height: 16px; }
   .btn .ic { width: 16px; height: 16px; }
   .btn { padding: 0 14px; }
+  .toolbar .quick { min-width: 0; height: 48px; }
+  .toolbar > .btn span { display: none; }
+  .toolbar > .btn { width: 48px; height: 48px; padding: 0; flex: none; border-radius: var(--r); }
+  .toolbar > .btn .ic { width: 18px; height: 18px; }
   .page-head .btn span { display: none; }
   .page-head .btn { width: 40px; padding: 0; flex: none; }
   .page-head .btn .ic { width: 18px; height: 18px; }

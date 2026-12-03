@@ -64,7 +64,7 @@ function connectSheet() {
   });
 }
 
-const tile = (label, value, sub, ic) => `<div class="tile c-4 stat">
+const tile = (label, value, sub, ic) => `<div class="tile c-2 stat">
   <div class="tile-top"><span>${label}</span><i class="tile-plus">${icon(ic)}</i></div>
   <strong>${value}</strong><small>${sub}</small></div>`;
 
@@ -157,7 +157,7 @@ function dashboard(data, st) {
         </div>`).join('') || '<p class="muted pad">No channels yet.</p>'}</div>
       </section>
 
-      ${gainDays.length ? `<section class="card c-12">
+      ${gainDays.length ? `<section class="card c-12 trail">
         <header class="card-head"><h3>Views gained per day</h3><span class="muted">Measured between refreshes on this device since ${esc(fmtDay.format(new Date(Object.keys(daily).sort()[0] + 'T12:00')))}</span></header>
         <div class="bars short">
           ${gainDays.map((k) => `<div class="bar on" title="${esc(fmtFull.format(new Date(k + 'T12:00')))}: ${compact(daily[k].views)} views, ${compact(daily[k].likes)} likes"><i style="height:${(100 * daily[k].views / gainMax).toFixed(1)}%"></i><span>${esc(fmtDay.format(new Date(k + 'T12:00')).replace(/^[A-Za-z]+ /, ''))}</span></div>`).join('')}
@@ -187,7 +187,7 @@ function dashboard(data, st) {
         <div class="list flush">${s.recent.slice(0, 10).map((p) => clipRow(p, data.accounts)).join('') || `<p class="muted pad">No clips in ${period}.</p>`}</div>
       </section>
 
-      <section class="card c-6">
+      <section class="card c-6 lead">
         <header class="card-head"><h3>Posting queue</h3><span class="muted">in Post for Me</span></header>
         ${pipe ? `<div class="kv four"><div><span>Scheduled</span><b>${pipe.scheduled ?? '–'}</b></div><div><span>Processing</span><b>${pipe.processing ?? '–'}</b></div><div><span>Drafts</span><b>${pipe.draft ?? '–'}</b></div><div><span>Published</span><b>${pipe.processed ?? '–'}</b></div></div>
           <p class="muted top-gap">${!sent ? 'Nothing has been published through Post for Me yet.' : failed ? `<b class="bad">${failed}</b> of the last ${sent} posts sent to your channels failed (${pct(failed / sent)}).` : `All of the last ${sent} posts sent to your channels went out.`}</p>
@@ -199,7 +199,7 @@ function dashboard(data, st) {
           }).join('')}</div>` : ''}` : '<p class="muted pad">Queue details could not be loaded this time.</p>'}
       </section>
 
-      <section class="card c-6">
+      <section class="card c-6 lead">
         <header class="card-head"><h3>Needs attention</h3><span class="muted">${s.broken.length ? 'channels that are not working' : 'working channels gone quiet'}</span></header>
         <div class="list flush">${s.broken.map((a) => `<div class="row" data-key="broken-${esc(a.id)}">${avatar(a)}<span class="row-main"><span class="row-title">${esc(handle(a))}</span>
             <span class="row-sub wraps">${esc(a.why)}.${a.posted?.failed ? ` ${a.posted.failed} of ${a.posted.checked} posts failed, ${since(a.failedSince)}.` : ''}${a.reconnect ? ' Reconnect it in Post for Me.' : ''}</span>
