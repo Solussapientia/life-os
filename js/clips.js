@@ -35,8 +35,8 @@ async function call(path, init = {}) {
   for (let attempt = 0; ; attempt++) {
     try { r = await fetch(`${a.url}/clips/${path}`, { ...init, headers: { ...a.headers, ...(init.headers || {}) }, cache: 'no-store' }); }
     catch { throw new ClipsError('offline', 'Could not reach the Life OS server. Check your connection.'); }
-    if ((r.status !== 429 && r.status < 500) || attempt >= 2) break;
-    await new Promise((done) => setTimeout(done, attempt ? 3000 : 1200)); // Post for Me asked us to slow down; wait and ask again
+    if ((r.status !== 429 && r.status < 500) || attempt >= 3) break;
+    await new Promise((done) => setTimeout(done, [1500, 4000, 9000][attempt])); // Post for Me asked us to slow down; wait and ask again
   }
   if (r.ok) return r.status === 204 ? null : r.json();
   const said = (await r.json().catch(() => ({}))).error || '';
