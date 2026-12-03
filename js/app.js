@@ -17,6 +17,7 @@ import { onClips } from './clips.js';
 import { run, runLink, install, onResult } from './agent/engine.js';
 import { initSync, onSync, syncInfo } from './sync/sync.js';
 import { initRemote, onRemote } from './agent/remote.js';
+import { initPalette, openPalette } from './palette.js';
 
 const routes = { '': dashboard, tasks, nutrition, habits, finances, business, clips, notes, agent, settings };
 const views = [...Object.values(routes), weight];
@@ -47,6 +48,7 @@ setHTML($('#app'), `
       <header class="topbar">
         <button class="icon-btn menu-btn" data-action="menu" aria-label="Menu" aria-controls="sidebar">${icon('menu')}</button>
         <h1 id="title">Dashboard</h1>
+        <button class="search-btn" data-action="palette" aria-label="Search and commands">${icon('search')}<span>Search or run a command</span><kbd id="pal-key"></kbd></button>
         <span class="top-date" id="top-date"></span>
         <a class="icon-btn sync-ind" id="sync-ind" href="#/settings" hidden>${icon('cloud')}<i></i></a>
         <button class="icon-btn" data-action="theme-toggle" aria-label="Switch light or dark" id="theme-btn"></button>
@@ -214,6 +216,7 @@ Object.assign(actions, {
     }
   },
   'drawer-close': closeDrawer,
+  palette() { closeDrawer(); openPalette(); },
   'theme-toggle'() { haptic(6); setTheme(resolveTheme() === 'dark' ? 'light' : 'dark'); },
 });
 
@@ -350,4 +353,28 @@ navigator.storage?.persist?.().catch(() => {});
 const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 if ('serviceWorker' in navigator && (!local || location.search.includes('sw'))) {
   addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+
+/* ---------- command palette ---------- */
+{
+  const fake = (data = {}) => ({ dataset: data });
+  const mod = initPalette({
+    pages: [...NAV.flatMap(([, items]) => items), ['settings', 'Settings', 'settings']],
+    go: (hash) => { location.hash = hash; },
+    editTask: (id) => actions['task-edit']?.(fake({ id })),
+    editNote: (id) => actions['note-edit']?.(fake({ id })),
+    addTask: (title) => Promise.resolve(run({ do: 'tasks.add', title })).then((r) => toast(r.ok ? 'Task added for today' : r.error?.message || 'Could not add that')),
+    actions: [
+      { label: 'New task', icon: 'plus', hint: 'Tasks', keys: 'add todo', run: () => actions['task-new'](fake({ due: dateKey() })) },
+      { label: 'Log food', icon: 'food', hint: 'Nutrition', keys: 'add meal calories eat', run: () => actions['food-new'](fake()) },
+      { label: 'Log weight', icon: 'trend', hint: 'Weight', keys: 'weigh in scale', run: () => actions['weight-new'](fake()) },
+      { label: 'New note', icon: 'note', hint: 'Notes', keys: 'add write', run: () => actions['note-new'](fake()) },
+      { label: 'Add expense', icon: 'down', hint: 'Finances', keys: 'money spend spent transaction', run: () => actions['money-new'](fake({ type: 'out' })) },
+      { label: 'Add income', icon: 'up', hint: 'Finances', keys: 'money earned paid transaction', run: () => actions['money-new'](fake({ type: 'in' })) },
+      { label: 'New habit', icon: 'habits', hint: 'Habits', keys: 'add', run: () => actions['habit-new'](fake()) },
+      { label: 'Refresh clip stats', icon: 'play', hint: 'Clip stats', keys: 'update reload channels', run: () => { location.hash = '#/clips'; actions['clips-refresh']?.(fake()); } },
+      { label: 'Switch light or dark', icon: 'sun', hint: 'Appearance', keys: 'theme mode', run: () => actions['theme-toggle']() },
+    ],
+  });
+  $('#pal-key').textContent = `${mod}K`;
 }
