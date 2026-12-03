@@ -35,7 +35,7 @@ async function call(path, init = {}) {
   for (let attempt = 0; ; attempt++) {
     try { r = await fetch(`${a.url}/clips/${path}`, { ...init, headers: { ...a.headers, ...(init.headers || {}) }, cache: 'no-store' }); }
     catch { throw new ClipsError('offline', 'Could not reach the Life OS server. Check your connection.'); }
-    if (r.status !== 429 || attempt >= 2) break;
+    if ((r.status !== 429 && r.status < 500) || attempt >= 2) break;
     await new Promise((done) => setTimeout(done, attempt ? 3000 : 1200)); // Post for Me asked us to slow down; wait and ask again
   }
   if (r.ok) return r.status === 204 ? null : r.json();
@@ -145,7 +145,17 @@ export function refreshClips() {
           seen.add(`${r.account}:${r.id}`);
           unique.push({ id: r.id, account: r.account, platform: a.platform, at: r.at, url: r.url, text: '', viaApi: true, m: null });
         }
-      } catch (e) { if (e.code === 'key_rejected') throw e; /* optional */ }
+      } catch (e) {
+        if (e.code === 'key_rejected') throw e;
+        // Could not be read this time: keep what the last refresh knew rather than showing nothing.
+        const last = clipsData();
+        health = last?.health || [];
+        for (const p of last?.posts || []) {
+          if (p.m || seen.has(`${p.account}:${p.id}`)) continue;
+          seen.add(`${p.account}:${p.id}`);
+          unique.push(p);
+        }
+      }
       track(clipsData(), unique, now);
       const data = { at: now, accounts, posts: unique, pipeline, skipped, health };
       if (!write(K.cache, data)) write(K.cache, { ...data, posts: unique.slice(0, 800) });
