@@ -72,7 +72,13 @@ function chart(pts, height) {
   const Y = (v) => ((v - lo) / (hi - lo)) * 100;
 
   const xy = pts.map((p, i) => [+X(p).toFixed(2), +Y(vals[i]).toFixed(2)]);
-  const line = xy.map(([x, y], i) => `${i ? 'L' : 'M'}${x} ${(100 - y).toFixed(2)}`).join('');
+  // A soft curve through the points: each segment eases out of one weigh-in and into the next, never overshooting either.
+  const line = xy.map(([x, y], i) => {
+    const yy = (100 - y).toFixed(2);
+    if (!i) return `M${x} ${yy}`;
+    const [px, py] = xy[i - 1], mx = ((px + x) / 2).toFixed(2);
+    return `C${mx} ${(100 - py).toFixed(2)} ${mx} ${yy} ${x} ${yy}`;
+  }).join('');
   const area = `${line}L${xy.at(-1)[0]} 100L${xy[0][0]} 100Z`;
   const step = niceStep((hi - lo) / 5);
   const ticks = [];
