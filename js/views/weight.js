@@ -1,6 +1,6 @@
 // Weight: log sheet, dashboard tile and the progress graph (used on the dashboard and Nutrition).
 import { state, update, uid, dateKey, addDays, parseKey, fmtDay, unit, fromKg, toKg, fmtWeight, weighIns, removeWithUndo } from '../store.js';
-import { esc, icon, clamp, openSheet, invalid, haptic, empty } from '../ui.js';
+import { esc, icon, clamp, openSheet, invalid, haptic, empty, panel, pick } from '../ui.js';
 
 let range = '3m';
 const RANGES = [['1m', '1M', 30, 'month'], ['3m', '3M', 91, '3 months'], ['1y', '1Y', 365, 'year'], ['all', 'All', 0, '']];
@@ -46,13 +46,6 @@ function change(pts) {
   const toward = goal == null || Math.abs(diff) < 0.05 ? null : Math.abs(b - goal) < Math.abs(a - goal);
   return { diff, toward };
 }
-const changeChip = (c, label) => {
-  if (!c) return '';
-  const flat = Math.abs(c.diff) < 0.05;
-  const cls = c.toward == null ? '' : c.toward ? 'good' : 'bad';
-  return `<span class="chip ${cls}">${flat ? '' : icon(c.diff < 0 ? 'down' : 'up')}${flat ? 'No change' : `${Math.abs(c.diff).toFixed(1)} ${unit()}`}${label ? ` · ${label}` : ''}</span>`;
-};
-
 function niceStep(raw) {
   for (const s of [0.5, 1, 2, 5, 10, 20, 50, 100]) if (s >= raw) return s;
   return 200;
@@ -95,7 +88,7 @@ function chart(pts, height) {
       ${ticks.map((v) => `<i class="wc-grid" style="bottom:${Y(v).toFixed(2)}%"></i>`).join('')}
       ${goal != null ? `<i class="wc-goal ${Math.abs(vals[0] - goal) > Math.abs(vals.at(-1) - goal) ? 'left' : ''}" style="bottom:${Y(goal).toFixed(2)}%"><span>Goal ${+goal.toFixed(1)}</span></i>` : ''}
       <svg class="wc-svg" data-key="line-${range}" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-        <defs><linearGradient id="wc-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--accent);stop-opacity:.2"/><stop offset="1" style="stop-color:var(--accent);stop-opacity:0"/></linearGradient></defs>
+        <defs><linearGradient id="wc-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-opacity:.14"/><stop offset="1" style="stop-opacity:0"/></linearGradient></defs>
         ${pts.length > 1 ? `<path class="wc-area" d="${area}"/><path class="wc-line" d="${line}" vector-effect="non-scaling-stroke"/>` : ''}
       </svg>
       ${pts.length > 1 && pts.length <= 14 ? xy.slice(0, -1).map(([x, y]) => `<i class="wc-dot sm" style="left:${x}%;bottom:${y}%"></i>`).join('') : ''}
@@ -108,58 +101,42 @@ function chart(pts, height) {
   </div>`;
 }
 
-/** The weight card. `list` adds the recent weigh-ins (tap one to edit it). */
-export function weightCard(cls = 'c-8', { height = 190, list = false } = {}) {
+/** Latest weight and how it has moved, for the dashboard strip. */
+export function weightNow() {
+  const all = weighIns();
+  const last = all.at(-1);
+  if (!last) return null;
+  const c = change(all.filter((w) => w.date >= addDays(dateKey(), -30)));
+  return { value: fmtWeight(last.kg), unit: unit(), note: c && Math.abs(c.diff) >= 0.05 ? `${c.diff < 0 ? '−' : '+'}${Math.abs(c.diff).toFixed(1)} ${unit()} in 30 days` : `logged ${fmtDay(last.date).toLowerCase()}` };
+}
+
+/** The weight panel: latest figure, what changed, the graph. `list` adds recent weigh-ins (press one to edit it). */
+export function weightPanel({ height = 150, list = false } = {}) {
   const all = weighIns();
   const u = unit();
-  const logBtn = `<button class="btn soft sm" data-action="weight-new" aria-label="Log weight">${icon('plus')}<span>Log</span></button>`;
+  const log = `<button class="btn sm" data-action="weight-new">${icon('plus')}<span>Log weight</span></button>`;
   if (!all.length) {
-    return `<section class="card ${cls} weight" data-key="weight">
-      <header class="card-head"><h3>Weight</h3></header>
-      ${empty('trend', 'Track your weight', 'Log a weigh-in and your progress graph appears here.', `<button class="btn primary" data-action="weight-new">${icon('plus')}<span>Log weight</span></button>`)}
-    </section>`;
+    return panel('Weight', '', empty('trend', 'No weigh-ins yet', 'Log your weight and the graph appears here.', `<button class="btn primary" data-action="weight-new">${icon('plus')}<span>Log weight</span></button>`), '', 'data-key="weight"');
   }
   const r = RANGES.find((x) => x[0] === range);
-  const today = dateKey();
-  const pts = r[2] ? all.filter((w) => w.date >= addDays(today, -r[2])) : all;
+  const pts = r[2] ? all.filter((w) => w.date >= addDays(dateKey(), -r[2])) : all;
   const last = all.at(-1);
   const goal = state.settings.weightGoal;
   const toGoal = goal ? fromKg(last.kg) - fromKg(goal) : null;
-
-  return `<section class="card ${cls} weight" data-key="weight">
-    <header class="card-head"><h3>Weight</h3>${logBtn}</header>
-    <div class="w-top">
-      <div class="w-now"><strong>${fmtWeight(last.kg)}<small> ${u}</small></strong><span class="muted">${esc(fmtDay(last.date))}</span></div>
-      <div class="w-chips">
-        ${changeChip(change(pts), r[3] ? `past ${r[3]}` : 'all time')}
-        ${toGoal == null ? '' : Math.abs(toGoal) < 0.05 ? `<span class="chip good">${icon('check')}Goal reached</span>` : `<span class="chip">${icon('target')}${Math.abs(toGoal).toFixed(1)} ${u} to goal</span>`}
-      </div>
-      <div class="tabs mini" role="tablist" aria-label="Time range" style="--n:${RANGES.length};--i:${RANGES.indexOf(r)}">
-        ${RANGES.map(([id, label]) => `<button role="tab" aria-selected="${id === range}" class="${id === range ? 'on' : ''}" data-action="weight-range" data-range="${id}">${label}</button>`).join('')}
-      </div>
+  const c = change(pts);
+  const moved = !c ? '' : Math.abs(c.diff) < 0.05 ? 'no change' : `<b class="${c.toward === false ? 'bad' : ''}">${c.diff < 0 ? '−' : '+'}${Math.abs(c.diff).toFixed(1)} ${u}</b>`;
+  return panel('Weight', `${pick('weight-range', 'range', RANGES.map(([id, label]) => [id, label]), range, 'Time range')}${log}`, `
+    <div class="pb">
+      <div class="w-now"><strong>${fmtWeight(last.kg)}<small> ${u}</small></strong>
+        <span>${esc(fmtDay(last.date))}${moved ? ` · ${moved} ${r[3] ? `in the past ${r[3]}` : 'overall'}` : ''}${toGoal == null ? '' : Math.abs(toGoal) < 0.05 ? ' · goal reached' : ` · ${Math.abs(toGoal).toFixed(1)} ${u} to goal`}</span></div>
+      ${pts.length ? chart(pts, height) : `<p class="none" style="min-height:${height + 16}px">No weigh-ins in this range. Pick a longer one, or log today's weight.</p>`}
     </div>
-    ${pts.length ? chart(pts, height) : `<p class="muted pad w-none" style="min-height:${height + 26}px">No weigh-ins in this range. Try a longer one, or log today's weight.</p>`}
-    ${list ? `<div class="w-list"><span class="muted">Recent weigh-ins</span>${[...all].reverse().slice(0, 5).map((w, i, arr) => {
+    ${list ? `<div class="sub">Recent weigh-ins</div>${[...all].reverse().slice(0, 5).map((w, i, arr) => {
       const prev = arr[i + 1];
       const d = prev ? fromKg(w.kg) - fromKg(prev.kg) : 0;
-      return `<button class="row food" data-key="w-${w.id}" data-action="weight-edit" data-id="${w.id}">
-        <span class="row-title">${esc(fmtDay(w.date))}</span>
-        <span class="food-macros">${prev && Math.abs(d) >= 0.05 ? `${d > 0 ? '+' : '−'}${Math.abs(d).toFixed(1)}` : ''}</span>
-        <b>${fmtWeight(w.kg)} ${u}</b></button>`;
-    }).join('')}</div>` : ''}
-  </section>`;
-}
-
-/** Dashboard tile: latest weight and the 30-day change. Tapping it logs a weigh-in. */
-export function weightTile() {
-  const all = weighIns();
-  const last = all.at(-1);
-  const month = all.filter((w) => w.date >= addDays(dateKey(), -30));
-  const c = change(month);
-  const sub = !last ? 'Tap to log' : c && Math.abs(c.diff) >= 0.05 ? `${c.diff < 0 ? '−' : '+'}${Math.abs(c.diff).toFixed(1)} ${unit()} in 30 days` : `Logged ${fmtDay(last.date).toLowerCase()}`;
-  return `<button class="tile c-3" data-action="weight-new" aria-label="Log weight">
-    <div class="tile-top"><span>Weight</span><i class="tile-plus">${icon('plus')}</i></div>
-    <strong>${last ? fmtWeight(last.kg) : '–'}<em> ${unit()}</em></strong><small>${esc(sub)}</small></button>`;
+      return `<button class="r" data-key="w-${w.id}" data-action="weight-edit" data-id="${w.id}"><span class="r-t">${esc(fmtDay(w.date))}</span>
+        <span class="r-m fig">${prev && Math.abs(d) >= 0.05 ? `${d > 0 ? '+' : '−'}${Math.abs(d).toFixed(1)}` : ''}</span><b>${fmtWeight(w.kg)} ${u}</b></button>`;
+    }).join('')}` : ''}`, 'weight', 'data-key="weight"');
 }
 
 /* ---------- hover / touch readout: a crosshair snaps to the nearest weigh-in ---------- */

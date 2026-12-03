@@ -1,23 +1,22 @@
+// Habits: one row each. Tick today on the left; the last seven days sit on the right and can be corrected.
 import { state, update, uid, dateKey, lastDays, weekdayLetter, habitDone, habitsDoneCount, streak, removeWithUndo } from '../store.js';
-import { esc, icon, ring, openSheet, haptic, invalid, swatches, SWATCHES, empty } from '../ui.js';
+import { esc, icon, openSheet, haptic, invalid, SWATCHES, empty, cell, TICK } from '../ui.js';
 
 function habitSheet(h) {
   const isNew = !h;
-  const v = h || { name: '', color: SWATCHES[state.habits.length % SWATCHES.length] };
   openSheet({
     title: isNew ? 'New habit' : 'Edit habit',
     submit: isNew ? 'Add habit' : 'Save',
     danger: isNew ? null : 'Delete',
-    body: `
-      <label class="field"><span>Habit</span>
-        <input name="name" value="${esc(v.name)}" placeholder="Read 20 minutes, train, meditate…" enterkeyhint="done" ${isNew ? 'data-autofocus' : ''}></label>
-      <div class="field"><span>Colour</span>${swatches('color', v.color)}</div>`,
+    body: `<label class="field"><span>Habit</span>
+      <input name="name" value="${esc(h?.name || '')}" placeholder="Read 20 minutes, train, meditate…" enterkeyhint="done" ${isNew ? 'data-autofocus' : ''}></label>
+      <p class="sheet-text">Keep it small enough to do every day.</p>`,
     onSubmit(d, form) {
       const name = d.name.trim();
       if (!name) return invalid(form, 'name');
       update((s) => {
-        if (isNew) s.habits.push({ id: uid(), name, color: d.color || SWATCHES[0], createdAt: Date.now() });
-        else Object.assign(h, { name, color: d.color || h.color });
+        if (isNew) s.habits.push({ id: uid(), name, color: SWATCHES[s.habits.length % SWATCHES.length], createdAt: Date.now() });
+        else h.name = name;
       });
     },
     onDanger: () => removeWithUndo('habits', h, 'Habit deleted'),
@@ -39,55 +38,37 @@ export default {
   render() {
     const today = dateKey();
     const days = lastDays(7, today);
+    const month = lastDays(30, today);
     const total = state.habits.length;
     const done = habitsDoneCount(today);
-    const best = Math.max(0, ...state.habits.map((h) => streak(h.id)));
+    const add = `<button class="btn primary" data-action="habit-new">${icon('plus')}<span>New habit</span></button>`;
+    if (!total) return `<section class="panel">${empty('habits', 'No habits yet', 'Pick one small thing to do every day, then tick it off here.', add)}</section>`;
 
-    const rows = state.habits.map((h) => {
-      const st = streak(h.id);
-      const month = lastDays(30, today).filter((d) => habitDone(h.id, d)).length;
-      const on = habitDone(h.id, today);
-      return `<div class="row habit ${on ? 'done' : ''}" data-key="habit-${h.id}" style="--hc:${esc(h.color)}">
-        <button class="check big" data-action="habit-toggle" data-id="${h.id}" data-date="${today}" aria-pressed="${on}" aria-label="${esc(h.name)} today">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6.500 12.600 3.600 3.600 7.400-8.200"/></svg>
-        </button>
-        <button class="row-main" data-action="habit-edit" data-id="${h.id}">
-          <span class="row-title">${esc(h.name)}</span>
-          <span class="row-meta"><span class="chip ${st ? 'hot' : ''}">${icon('flame')}${st} day${st === 1 ? '' : 's'}</span><span class="chip">${Math.round((month / 30) * 100)}% of last 30</span></span>
-        </button>
-        <div class="heat" aria-label="Last 28 days: ${lastDays(28, today).filter((d) => habitDone(h.id, d)).length} done" title="Last 28 days, oldest first">
-          ${lastDays(28, today).map((d) => `<i class="${habitDone(h.id, d) ? 'on' : ''}"></i>`).join('')}
-        </div>
-        <div class="week" aria-label="Last 7 days">
-          ${days.map((d) => `<button class="day ${habitDone(h.id, d) ? 'on' : ''} ${d === today ? 'today' : ''}" data-action="habit-toggle" data-id="${h.id}" data-date="${d}" aria-pressed="${habitDone(h.id, d)}" aria-label="${d}">${weekdayLetter(d)}</button>`).join('')}
-        </div>
-      </div>`;
-    }).join('');
+    const best = Math.max(0, ...state.habits.map((h) => streak(h.id)));
+    const weekDone = days.reduce((a, d) => a + habitsDoneCount(d), 0);
 
     return `
-      <div class="page-head">
-        <p>${total ? `<b>${done}</b> of ${total} done today` : 'Small things, done daily'}</p>
-        <button class="btn primary" data-action="habit-new" aria-label="New habit">${icon('plus')}<span>New habit</span></button>
+      <div class="head"><p class="head-t"><b>${done} of ${total}</b> done today</p><span class="sp"></span>${add}</div>
+      <div class="strip" style="--n:3">
+        ${cell({ k: 'Today', v: `${done}<small> / ${total}</small>`, bar: done / total })}
+        ${cell({ k: 'This week', v: `${weekDone}<small> / ${total * 7} ticks</small>`, bar: weekDone / (total * 7) })}
+        ${cell({ k: 'Longest streak right now', v: `${best}<small> day${best === 1 ? '' : 's'}</small>` })}
       </div>
-      ${total ? `<div class="grid">
-        <section class="card c-4 statline">
-          ${ring({ size: 64, stroke: 7, value: total ? done / total : 0, color: 'var(--violet)' })}
-          <div><span class="muted">Today</span><strong>${done}<small> / ${total}</small></strong></div>
-        </section>
-        <section class="card c-4 statline">
-          <div class="stat-ic hot">${icon('flame')}</div>
-          <div><span class="muted">Best current streak</span><strong>${best}<small> day${best === 1 ? '' : 's'}</small></strong></div>
-        </section>
-        <section class="card c-4 statline">
-          <div class="stat-ic">${icon('target')}</div>
-          <div><span class="muted">This week</span><strong>${days.reduce((a, d) => a + habitsDoneCount(d), 0)}<small> / ${total * 7} check-ins</small></strong></div>
-        </section>
-        <section class="card c-12 list">
-          <div class="list-cols"><span>Habit</span><span class="heat-label">Last 4 weeks</span><span>This week</span></div>
-          ${rows}
-        </section>
-      </div>` : `<div class="card">${empty('habits', 'Build your first habit', 'Pick one small thing to do every day. Tap it off daily and watch the streak grow.',
-        `<button class="btn primary" data-action="habit-new" aria-label="New habit">${icon('plus')}<span>New habit</span></button>`)}</div>`}`;
+      <section class="panel">
+        <div class="sub">Habit<span class="sp"></span><span class="habit-n">Streak · 30 days</span>
+          <span class="week" aria-hidden="true">${days.map((d) => `<span class="${d === today ? 'now' : ''}">${weekdayLetter(d)}</span>`).join('')}</span></div>
+        ${state.habits.map((h) => {
+          const on = habitDone(h.id, today), st = streak(h.id);
+          const share = Math.round((month.filter((d) => habitDone(h.id, d)).length / 30) * 100);
+          return `<div class="r habit-row ${on ? 'done' : ''}" data-key="habit-${h.id}">
+            <button class="check lg" data-action="habit-toggle" data-id="${h.id}" data-date="${today}" aria-pressed="${on}" aria-label="${esc(h.name)}, today">${TICK}</button>
+            <button class="r-body" data-action="habit-edit" data-id="${h.id}"><span class="r-t">${esc(h.name)}</span></button>
+            <span class="habit-n"><b>${st}d</b> · ${share}%</span>
+            <div class="week" aria-label="Last 7 days">${days.map((d) => `<button class="${habitDone(h.id, d) ? 'on' : ''} ${d === today ? 'now' : ''}" data-action="habit-toggle" data-id="${h.id}" data-date="${d}" aria-pressed="${habitDone(h.id, d)}" aria-label="${d}">${weekdayLetter(d)}</button>`).join('')}</div>
+          </div>`;
+        }).join('')}
+        <p class="pf">Press a habit's name to rename or delete it. Press a day to fix a tick you missed.</p>
+      </section>`;
   },
 
   actions: {

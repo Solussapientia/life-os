@@ -341,3 +341,18 @@ export const swatches = (name, value) => `<div class="swatches" role="radiogroup
   .join('')}</div>`;
 
 export const empty = (ic, title, text, action = '') => `<div class="empty"><div class="empty-ic">${icon(ic)}</div><h3>${esc(title)}</h3><p>${esc(text)}</p>${action}</div>`;
+
+/* ---------- page parts (see css/app.css: .panel, .strip, .meter, .pick) ---------- */
+export const TICK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6.5 12.6 3.6 3.6 7.4-8.2"/></svg>';
+export const meter = (value, over = false, cls = '') => `<div class="meter ${over ? 'over' : ''} ${cls}"><i style="transform:scaleX(${clamp(value || 0).toFixed(3)})"></i></div>`;
+/** A titled box. `aside` sits at the right of the title bar. */
+export const panel = (title, aside, body, cls = '', attrs = '') => `<section class="panel ${cls}" ${attrs}><header class="ph"><h3>${title}</h3><span class="sp"></span>${aside || ''}</header>${body}</section>`;
+/** One headline figure inside a .strip. Give `href` or `action` to make it pressable. */
+export function cell({ k, v, n = '', href, action, data = '', bar = null, over = false, ic = '', cls = '' }) {
+  const tag = href ? 'a' : action ? 'button' : 'div';
+  return `<${tag} class="cell ${cls}" ${href ? `href="${href}"` : ''} ${action ? `data-action="${action}" ${data}` : ''}>
+    <span class="k"><span>${k}</span>${ic ? icon(ic) : ''}</span><span class="v">${v}</span>${n ? `<span class="n">${n}</span>` : ''}${bar == null ? '' : meter(bar, over)}</${tag}>`;
+}
+/** Pick one of a few: options are [value, label, count?]. */
+export const pick = (action, name, options, value, label = '') => `<div class="pick" role="tablist" ${label ? `aria-label="${label}"` : ''}>${options
+  .map(([v, text, n]) => `<button role="tab" aria-selected="${String(v) === String(value)}" class="${String(v) === String(value) ? 'on' : ''}" data-action="${action}" data-${name}="${esc(v)}">${esc(text)}${n == null ? '' : `<i>${n}</i>`}</button>`).join('')}</div>`;

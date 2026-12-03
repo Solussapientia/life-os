@@ -1,6 +1,7 @@
+// Nutrition: what was eaten on one day against the goals, meal by meal.
 import { state, update, uid, dateKey, addDays, fmtDay, lastDays, weekdayShort, nutrition, num, removeWithUndo } from '../store.js';
-import { esc, icon, ring, clamp, openSheet, haptic, invalid, seg, empty } from '../ui.js';
-import { weightCard } from './weight.js';
+import { esc, icon, openSheet, haptic, invalid, seg, panel, cell, meter } from '../ui.js';
+import { weightPanel } from './weight.js';
 
 let day = dateKey();
 
@@ -40,22 +41,11 @@ export function foodSheet(item, preset = {}) {
   });
 }
 
-/** Calories ring with the remaining number in the middle. */
-export function calorieRing(total, goal, size = 148) {
-  const left = goal - total;
-  return `<div class="bigring" style="--s:${size}px">
-    ${ring({ size, stroke: 12, value: goal ? total / goal : 0, color: left < 0 ? 'var(--rose)' : 'var(--amber)' })}
-    <div class="bigring-mid"><strong>${num(Math.abs(left))}</strong><span>${left < 0 ? 'kcal over' : 'kcal left'}</span></div>
-  </div>`;
-}
-
-export function macroBars(t) {
+/** Protein, carbs and fat against their goals, as three labelled bars. */
+export function macroLines(t) {
   const s = state.settings;
-  return [['Protein', t.p, s.protein, 'var(--accent)'], ['Carbs', t.c, s.carbs, 'var(--blue)'], ['Fat', t.f, s.fat, 'var(--violet)']]
-    .map(([label, v, goal, color]) => `<div class="macro">
-      <div class="macro-top"><span>${label}</span><span><b>${num(v)}</b> / ${goal} g</span></div>
-      <div class="meter"><i style="transform:scaleX(${clamp(goal ? v / goal : 0).toFixed(3)});background:${color}"></i></div>
-    </div>`).join('');
+  return [['Protein', t.p, s.protein], ['Carbs', t.c, s.carbs], ['Fat', t.f, s.fat]]
+    .map(([label, v, goal]) => `<div class="line"><div class="line-t"><span>${label}</span><span class="fig"><b>${num(v)}</b> / ${goal} g</span></div>${meter(goal ? v / goal : 0)}</div>`).join('');
 }
 
 export default {
@@ -66,67 +56,59 @@ export default {
     if (day > today) day = today;
     const s = state.settings;
     const t = nutrition(day);
+    const left = s.calGoal - t.kcal;
 
     const meals = MEALS.map(([id, label]) => {
       const items = t.items.filter((x) => x.meal === id);
       const sum = items.reduce((a, x) => a + x.kcal, 0);
-      return `<div class="meal" data-key="meal-${id}">
-        <div class="meal-head"><h4>${label}</h4><span class="muted">${sum ? num(sum) + ' kcal' : ''}</span>
-          <button class="icon-btn sm" data-action="food-new" data-meal="${id}" aria-label="Add to ${label}">${icon('plus')}</button></div>
-        ${items.map((x) => `<button class="row food" data-key="food-${x.id}" data-action="food-edit" data-id="${x.id}">
-          <span class="row-title">${esc(x.name)}</span>
-          <span class="food-macros">${x.p || x.c || x.f ? `P ${num(x.p)} · C ${num(x.c)} · F ${num(x.f)}` : ''}</span>
-          <b>${num(x.kcal)}</b>
-        </button>`).join('')}
-      </div>`;
+      return `<div class="sub" data-key="meal-${id}">${label}<span class="r-m fig">${sum ? `${num(sum)} kcal` : ''}</span>
+          <button class="icon-btn" data-action="food-new" data-meal="${id}" aria-label="Add to ${label}">${icon('plus')}</button></div>
+        ${items.map((x) => `<button class="r" data-key="food-${x.id}" data-action="food-edit" data-id="${x.id}">
+          <span class="r-t">${esc(x.name)}</span>
+          <span class="r-m fig">${x.p || x.c || x.f ? `P${num(x.p)} C${num(x.c)} F${num(x.f)}` : ''}</span><b>${num(x.kcal)}</b>
+        </button>`).join('') || `<button class="r" data-action="food-new" data-meal="${id}"><span class="r-t faint">Nothing logged</span></button>`}`;
     }).join('');
 
-    // Most recent distinct foods, for one-tap logging.
+    // The most recent distinct foods, for logging the same thing again in one press.
     const seen = new Set();
-    const recent = [];
-    for (let i = state.foods.length - 1; i >= 0 && recent.length < 8; i--) {
+    const again = [];
+    for (let i = state.foods.length - 1; i >= 0 && again.length < 8; i--) {
       const k = state.foods[i].name.toLowerCase();
-      if (!seen.has(k)) { seen.add(k); recent.push(state.foods[i]); }
+      if (!seen.has(k)) { seen.add(k); again.push(state.foods[i]); }
     }
 
     const days = lastDays(7, today);
     const week = days.map((d) => nutrition(d).kcal);
     const max = Math.max(s.calGoal * 1.15, ...week, 1);
-    const avg = week.filter(Boolean);
+    const logged = week.filter(Boolean);
+    const macro = (label, v, goal) => cell({ k: label, v: `${num(v)}<small> / ${goal} g</small>`, bar: goal ? v / goal : 0 });
 
     return `
-      <div class="page-head">
-        <div class="daynav">
+      <div class="head">
+        <div class="step">
           <button class="icon-btn" data-action="food-day" data-by="-1" aria-label="Previous day">${icon('left')}</button>
-          <button class="daynav-label" data-action="food-day" data-by="0">${esc(fmtDay(day))}</button>
+          <button class="step-l" data-action="food-day" data-by="0" title="Back to today">${esc(fmtDay(day))}</button>
           <button class="icon-btn" data-action="food-day" data-by="1" aria-label="Next day" ${day >= today ? 'disabled' : ''}>${icon('right')}</button>
         </div>
-        <button class="btn primary" data-action="food-new" aria-label="Log food">${icon('plus')}<span>Log food</span></button>
+        <span class="sp"></span>
+        <button class="btn primary" data-action="food-new">${icon('plus')}<span>Log food</span></button>
       </div>
-      <div class="grid">
-        <section class="card c-5 m-12 summary compact">
-          ${calorieRing(t.kcal, s.calGoal, 132)}
-          <div class="summary-side">
-            <div class="kv"><div><span>Eaten</span><b>${num(t.kcal)}</b></div><div><span>Goal</span><b>${num(s.calGoal)}</b></div></div>
-            ${macroBars(t)}
-          </div>
-        </section>
-        <section class="card c-3">
-          <header class="card-head"><h3>Last 7 days</h3><span class="muted">${avg.length ? 'avg ' + num(avg.reduce((a, b) => a + b, 0) / avg.length) : 'no data yet'}</span></header>
-          <div class="bars" style="--g:${(s.calGoal / max).toFixed(3)}">
-            <i class="goal-line"></i>
-            ${days.map((d, i) => `<div class="bar ${d === day ? 'on' : ''}"><i style="height:${(100 * week[i] / max).toFixed(1)}%;${week[i] > s.calGoal ? 'background:var(--rose)' : ''}"></i><span>${weekdayShort(d)[0]}</span></div>`).join('')}
-          </div>
-        </section>
-        ${weightCard('c-4 tall', { height: 150, list: true })}
-        <section class="card c-8">
-          <header class="card-head"><h3>Meals</h3></header>
-          ${meals}
-          ${recent.length ? `<div class="recent"><span class="muted">Quick add</span><div class="chips">${recent
-            .map((x) => `<button class="chip tap" data-action="food-again" data-id="${x.id}">${icon('plus')}${esc(x.name)} · ${num(x.kcal)}</button>`).join('')}</div></div>` : ''}
-        </section>
+      <div class="strip">
+        ${cell({ k: left < 0 ? 'Calories over' : 'Calories left', v: `<span class="${left < 0 ? 'bad' : ''}">${num(Math.abs(left))}</span>`, n: `${num(t.kcal)} eaten of ${num(s.calGoal)}`, bar: s.calGoal ? t.kcal / s.calGoal : 0, over: left < 0 })}
+        ${macro('Protein', t.p, s.protein)}${macro('Carbs', t.c, s.carbs)}${macro('Fat', t.f, s.fat)}
       </div>
-      ${t.items.length || state.foods.length ? '' : empty('food', 'Start your food log', 'Log what you eat and Life OS tracks calories and macros against your goals.')}`;
+      <div class="cols side">
+        ${panel(`Meals · ${esc(fmtDay(day))}`, '', `${meals}
+          ${again.length ? `<div class="sub">Log again</div><div class="pb"><div class="tags">${again
+            .map((x) => `<button class="tag" data-action="food-again" data-id="${x.id}">${icon('plus')}${esc(x.name)} · ${num(x.kcal)}</button>`).join('')}</div></div>` : ''}`)}
+        <div class="stack">
+          ${panel('Last 7 days', `<span class="aside">${logged.length ? `average <b>${num(logged.reduce((a, b) => a + b, 0) / logged.length)}</b> kcal` : 'nothing logged yet'}</span>`,
+            `<div class="pb"><div class="bars" style="--g:${(s.calGoal / max).toFixed(3)}"><i class="goal-line" title="Your goal"></i>
+              ${days.map((d, i) => `<div class="b ${d === day ? 'on' : ''} ${week[i] > s.calGoal ? 'over' : ''}" title="${num(week[i])} kcal"><i style="height:${(100 * week[i] / max).toFixed(1)}%"></i><span>${weekdayShort(d)[0]}</span></div>`).join('')}
+            </div></div>`)}
+          ${weightPanel({ height: 130, list: true })}
+        </div>
+      </div>`;
   },
 
   actions: {

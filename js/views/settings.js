@@ -1,5 +1,5 @@
 import { state, update, emit, replaceState, flush, dateKey, unit, fromKg, toKg } from '../store.js';
-import { esc, icon, toast, confirmSheet, seg, openSheet, closeSheet, invalid, copyText, GOOGLE_G, $ } from '../ui.js';
+import { esc, icon, toast, confirmSheet, seg, openSheet, closeSheet, invalid, copyText, panel, GOOGLE_G, $ } from '../ui.js';
 import { account, googleReady, signIn, signOut, forgetAccount } from '../account.js';
 import { syncInfo, startSync, joinSync, stopSync, syncNow, hasData } from '../sync/sync.js';
 
@@ -10,68 +10,51 @@ const CURRENCIES = ['USD', 'EUR', 'GBP', 'CAD', 'AUD', 'JPY', 'INR', 'CHF', 'MXN
 
 let showCode = false;
 const fmtSynced = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
-const PILL = { ok: ['ok', 'Synced'], syncing: ['busy', 'Syncing…'], offline: ['warn', 'Offline, will retry'], error: ['bad', 'Problem'], off: ['off', 'Off'] };
+const STATE = { ok: ['ok', 'Synced'], syncing: ['busy', 'Syncing…'], offline: ['warn', 'Offline, will retry'], error: ['bad', 'Problem'], off: ['', 'Off'] };
 
 let codeOptions = false; // show the sync-code route to someone who is not signed in
 
-/** The top card: the Google account when sign-in is available, otherwise sync by code. */
-function accountCard() {
+/** A settings line: what it is on the left, the control on the right. */
+const row = (label, hint, control, keep = false) => `<div class="set"><div class="set-l"><b>${label}</b>${hint ? `<small>${hint}</small>` : ''}</div><div class="set-c ${keep ? 'keep' : ''}">${control}</div></div>`;
+
+/** Account: the Google account when sign-in is available, otherwise sync by code. */
+function accountPanel() {
   const me = account();
   const i = syncInfo();
+  const [cls, label] = STATE[i.state] || STATE.off;
   if (!me) {
-    if (!googleReady()) return syncCard();
-    return `<section class="card c-12 sync-card" data-key="account">
-      <header class="card-head"><h3>Your account</h3><span class="pill off">Signed out</span></header>
-      <p class="muted">Sign in to keep everything in your own account. Your tasks, logs and settings then appear on every device you sign in on, and what your AI agent does reaches all of them.${i.on ? ' This device is syncing with a code; signing in moves that data into your account.' : ''}</p>
-      <div class="btn-row wrap">
-        <button class="btn google" data-action="account-signin">${GOOGLE_G}<span>Sign in with Google</span></button>
-        ${i.on ? '' : `<button class="btn ghost" data-action="sync-options">${codeOptions ? 'Hide sync code options' : 'Use a sync code instead'}</button>`}
-      </div>
-    </section>${i.on || codeOptions ? syncCard() : ''}`;
+    if (!googleReady()) return syncPanel();
+    return panel('Account', `<span class="state">Signed out</span>`, `
+      ${row('Sign in', `Keeps everything in your own account, so it appears on every device you sign in on.${i.on ? ' This device syncs with a code now; signing in moves that data into your account.' : ''}`,
+        `<button class="btn google" data-action="account-signin">${GOOGLE_G}<span>Sign in with Google</span></button>`)}
+      ${i.on ? '' : row('No account?', 'Sync devices with a private code instead.', `<button class="btn" data-action="sync-options">${codeOptions ? 'Hide code options' : 'Use a sync code'}</button>`)}`, '', 'data-key="account"')
+      + (i.on || codeOptions ? syncPanel() : '');
   }
-  const [cls, label] = PILL[i.state] || PILL.off;
-  return `<section class="card c-12 sync-card" data-key="account">
-    <header class="card-head"><h3>Your account</h3><span class="pill ${cls}">${i.on ? label : 'Not syncing'}</span></header>
-    <div class="who">${me.picture ? `<img class="avatar" src="${esc(me.picture)}" alt="" referrerpolicy="no-referrer">` : `<span class="avatar">${esc((me.name || me.email || '?')[0].toUpperCase())}</span>`}
-      <div><b>${esc(me.name || me.email)}</b><span class="muted">${esc(me.email)}</span></div></div>
-    ${i.on
-      ? `<p class="muted">${i.last ? `Last saved to your account at ${esc(fmtSynced.format(i.last))}` : 'Not saved yet'}${i.pending ? ' · changes waiting to send' : ''}${i.state === 'error' && i.error ? ` · ${esc(i.error)}` : ''}. Sign in with the same Google account on another device to see the same data there.</p>`
-      : `<p class="callout warn">${icon('cloud')}<span>${esc(i.error || 'This device is not saving to your account.')} Sign in again to reconnect.</span></p>`}
-    <div class="btn-row wrap">
-      ${i.on ? `<button class="btn soft" data-action="sync-now">${icon('habits')}<span>Sync now</span></button>` : `<button class="btn google" data-action="account-signin">${GOOGLE_G}<span>Sign in again</span></button>`}
-      <button class="btn ghost" data-action="account-signout">Sign out</button>
-      ${i.on ? `<button class="btn ghost" data-action="account-delete">Delete my cloud data</button>` : ''}
-    </div>
-  </section>`;
+  return panel('Account', `<span class="state ${i.on ? cls : 'warn'}">${i.on ? label : 'Not syncing'}</span>`, `
+    <div class="set"><div class="set-l"><div class="who">${me.picture ? `<span class="avatar lg"><img src="${esc(me.picture)}" alt="" referrerpolicy="no-referrer"></span>` : `<span class="avatar lg">${esc((me.name || me.email || '?')[0].toUpperCase())}</span>`}
+      <div><b>${esc(me.name || me.email)}</b><small>${esc(me.email)}</small></div></div></div>
+      <div class="set-c keep"><button class="btn" data-action="account-signout">Sign out</button></div></div>
+    ${i.on ? row('Saved to your account', `${i.last ? `Last saved at ${esc(fmtSynced.format(i.last))}` : 'Not saved yet'}${i.pending ? ' · changes waiting to send' : ''}${i.state === 'error' && i.error ? ` · ${esc(i.error)}` : ''}`,
+        `<button class="btn" data-action="sync-now">${icon('habits')}<span>Sync now</span></button>`)
+      : row('<span class="bad">This device is not saving to your account</span>', esc(i.error || 'Sign in again to reconnect.'), `<button class="btn google" data-action="account-signin">${GOOGLE_G}<span>Sign in again</span></button>`)}
+    ${i.on ? row('Delete my cloud data', 'Removes the copy in your account and signs you out. This device keeps its data.', `<button class="btn danger" data-action="account-delete">Delete</button>`) : ''}`, '', 'data-key="account"');
 }
 
-function syncCard() {
+function syncPanel() {
   const i = syncInfo();
-  const [cls, label] = PILL[i.state] || PILL.off;
+  const [cls, label] = STATE[i.state] || STATE.off;
   if (!i.on) {
-    return `<section class="card c-12 sync-card" data-key="sync">
-      <header class="card-head"><h3>Sync across devices</h3><span class="pill off">Off</span></header>
-      <p class="muted">Keep your computer, your phone and your AI agent on the same data. Everything is encrypted on this device before it is sent, with a sync code only you have.</p>
-      ${i.error ? `<p class="callout warn">${icon('cloud')}<span>${esc(i.error)}</span></p>` : ''}
-      <div class="btn-row wrap">
-        <button class="btn primary" data-action="sync-start">${icon('cloud')}<span>Turn on sync</span></button>
-        <button class="btn soft" data-action="sync-join">I have a code</button>
-      </div>
-    </section>`;
+    return panel('Sync with a code', `<span class="state">Off</span>`, `
+      ${i.error ? `<div class="pb"><p class="note warn">${icon('cloud')}<span>${esc(i.error)}</span></p></div>` : ''}
+      ${row('Start syncing', 'Keeps your devices on the same data. It is encrypted here first, with a code only you have.', `<button class="btn primary" data-action="sync-start">${icon('cloud')}<span>Turn on sync</span></button>`)}
+      ${row('Already syncing on another device?', 'Enter the code shown in its Settings.', `<button class="btn" data-action="sync-join">I have a code</button>`)}`, '', 'data-key="sync"');
   }
-  return `<section class="card c-12 sync-card" data-key="sync">
-    <header class="card-head"><h3>Sync across devices</h3><span class="pill ${cls}">${label}</span></header>
-    <p class="muted">${i.last ? `Last synced at ${esc(fmtSynced.format(i.last))}` : 'Not synced yet'}${i.pending ? ' · changes waiting to send' : ''}${i.state === 'error' && i.error ? ` · ${esc(i.error)}` : ''}</p>
-    <div class="keybox"><span class="muted">Sync code</span><code id="sync-code">${showCode ? esc(i.code) : '•••••-•••••-•••••-•••••'}</code>
-      <button class="btn soft sm" data-action="sync-show">${showCode ? 'Hide' : 'Show'}</button>
-      <button class="btn soft sm" data-action="sync-copy" aria-label="Copy sync code">${icon('copy')}<span>Copy</span></button></div>
-    <p class="muted">To add a device, open Life OS there, go to Settings, choose "I have a code" and enter this code. Anyone with the code can read your data, so keep it private.</p>
-    <div class="btn-row wrap">
-      <button class="btn soft" data-action="sync-now">${icon('habits')}<span>Sync now</span></button>
-      <button class="btn ghost" data-action="sync-stop">Turn off on this device</button>
-      <button class="btn ghost" data-action="sync-delete">Delete the cloud copy</button>
-    </div>
-  </section>`;
+  return panel('Sync with a code', `<span class="state ${cls}">${label}</span>`, `
+    ${row('Sync code', 'To add a device, open Life OS there, choose “I have a code” and enter this. Anyone with it can read your data.',
+      `<div class="keyline"><code id="sync-code">${showCode ? esc(i.code) : '•••••-•••••-•••••-•••••'}</code><button class="btn sm" data-action="sync-show">${showCode ? 'Hide' : 'Show'}</button><button class="btn sm" data-action="sync-copy">${icon('copy')}<span>Copy</span></button></div>`)}
+    ${row('Status', `${i.last ? `Last synced at ${esc(fmtSynced.format(i.last))}` : 'Not synced yet'}${i.pending ? ' · changes waiting to send' : ''}${i.state === 'error' && i.error ? ` · ${esc(i.error)}` : ''}`, `<button class="btn" data-action="sync-now">${icon('habits')}<span>Sync now</span></button>`)}
+    ${row('Stop syncing here', 'This device keeps its data; your other devices carry on.', `<button class="btn" data-action="sync-stop">Turn off</button>`)}
+    ${row('Delete the cloud copy', 'Removes the encrypted copy from the server. Every device keeps what it has.', `<button class="btn danger" data-action="sync-delete">Delete</button>`)}`, '', 'data-key="sync"');
 }
 
 function joinSheet() {
@@ -99,59 +82,37 @@ function joinSheet() {
   });
 }
 
-const numField = (label, name, unit) => `<label class="field"><span>${label}</span>
-  <input name="${name}" value="${esc(state.settings[name])}" inputmode="numeric" pattern="[0-9]*" data-change="setting-num"><em>${unit}</em></label>`;
+const numInput = (name, unitText) => `<label class="inp n"><input name="${name}" value="${esc(state.settings[name])}" inputmode="numeric" pattern="[0-9]*" data-change="setting-num" aria-label="${name}"><em>${unitText}</em></label>`;
 
 export default {
   title: () => 'Settings',
   render() {
     const s = state.settings;
     const installed = standalone();
-    return `
-      <div class="grid settings">
-        <section class="card c-6">
-          <header class="card-head"><h3>Profile</h3></header>
-          <label class="field"><span>Your name</span>
-            <input name="name" value="${esc(state.profile.name)}" placeholder="Used for your greeting" autocomplete="given-name" data-change="profile-name"></label>
-          <div class="field"><span>Appearance</span><div data-change="theme">${seg('theme', [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']], s.theme)}</div></div>
-          <label class="field"><span>Currency</span><select name="currency" data-change="currency">
-            ${CURRENCIES.map((c) => `<option ${c === s.currency ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
-        </section>
-
-        <section class="card c-6">
-          <header class="card-head"><h3>Goals</h3></header>
-          ${numField('Calories', 'calGoal', 'kcal')}
-          <div class="field-row three">${numField('Protein', 'protein', 'g')}${numField('Carbs', 'carbs', 'g')}${numField('Fat', 'fat', 'g')}</div>
-          <div class="field-row">
-            <div class="field"><span>Weight unit</span><div data-change="weight-unit">${seg('weightUnit', [['lb', 'lb'], ['kg', 'kg']], unit())}</div></div>
-            <label class="field"><span>Goal weight</span>
-              <input name="weightGoal" value="${s.weightGoal ? fromKg(s.weightGoal).toFixed(1) : ''}" inputmode="decimal" placeholder="Optional" data-change="weight-goal"><em>${unit()}</em></label>
-          </div>
-        </section>
-
-        ${accountCard()}
-
-        <section class="card c-6">
-          <header class="card-head"><h3>${installed ? 'Installed' : 'Add to Home Screen'}</h3></header>
-          ${installed
-            ? `<p class="muted">Life OS is running as an app on this device and works offline.</p>`
-            : isIOS()
-              ? `<ol class="steps"><li>Open this page in <b>Safari</b>.</li><li>Tap the <b>Share</b> button ${icon('share')}.</li><li>Choose <b>Add to Home Screen</b>, then <b>Add</b>.</li></ol>
-                 <p class="muted">It then opens full screen like a native app, with its own icon and launch screen.</p>`
-              : `<p class="muted">On iPhone: open in Safari, tap Share, then <b>Add to Home Screen</b>. On desktop Chrome or Edge, use the install icon in the address bar.</p>`}
-        </section>
-
-        <section class="card c-6">
-          <header class="card-head"><h3>Your data</h3></header>
-          <p class="muted">Everything is stored on this device${account() ? ' and saved to your account' : syncInfo().on ? ', with an encrypted copy kept in sync' : ''}. Export a backup to keep a copy of your own.</p>
-          <div class="btn-row wrap">
-            <button class="btn soft" data-action="data-export">${icon('download')}<span>Export backup</span></button>
-            <label class="btn soft">${icon('upload')}<span>Import backup</span><input type="file" accept="application/json,.json" hidden data-change="data-import"></label>
-            <button class="btn danger" data-action="data-reset">${icon('trash')}<span>Erase everything</span></button>
-          </div>
-        </section>
-      </div>
-      <p class="foot-note">Life OS · ${account() ? 'your data is saved to your account' : syncInfo().on ? 'your data is encrypted before it leaves this device' : 'your data never leaves this device'}</p>`;
+    return `<div class="stack narrow">
+      ${accountPanel()}
+      ${panel('You', '', `
+        ${row('Name', 'Used in your greeting.', `<label class="inp w"><input name="name" value="${esc(state.profile.name)}" placeholder="First name" autocomplete="given-name" data-change="profile-name" aria-label="Your name"></label>`)}
+        ${row('Appearance', '', `<div data-change="theme">${seg('theme', [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']], s.theme)}</div>`)}
+        ${row('Currency', '', `<label class="inp n"><select name="currency" data-change="currency" aria-label="Currency">${CURRENCIES.map((c) => `<option ${c === s.currency ? 'selected' : ''}>${c}</option>`).join('')}</select></label>`)}`)}
+      ${panel('Daily goals', '', `
+        ${row('Calories', 'What you aim to eat each day.', numInput('calGoal', 'kcal'))}
+        ${row('Protein', '', numInput('protein', 'g'))}
+        ${row('Carbs', '', numInput('carbs', 'g'))}
+        ${row('Fat', '', numInput('fat', 'g'))}`)}
+      ${panel('Weight', '', `
+        ${row('Unit', '', `<div data-change="weight-unit">${seg('weightUnit', [['lb', 'lb'], ['kg', 'kg']], unit())}</div>`)}
+        ${row('Goal weight', 'Shown as a line on your weight graph. Leave empty for none.', `<label class="inp n"><input name="weightGoal" value="${s.weightGoal ? fromKg(s.weightGoal).toFixed(1) : ''}" inputmode="decimal" placeholder="None" data-change="weight-goal" aria-label="Goal weight"><em>${unit()}</em></label>`)}`)}
+      ${panel(installed ? 'Installed as an app' : 'Use it as an app', '', installed
+        ? `<p class="none">Life OS is running as an app on this device and works offline.</p>`
+        : isIOS() ? `<div class="pb"><ol class="steps"><li><span>Open this page in <b>Safari</b>.</span></li><li><span>Tap the <b>Share</b> button.</span></li><li><span>Choose <b>Add to Home Screen</b>, then <b>Add</b>.</span></li></ol></div>`
+          : `<p class="none">On iPhone: open in Safari, tap Share, then Add to Home Screen. On a computer with Chrome or Edge, use the install icon in the address bar.</p>`)}
+      ${panel('Your data', '', `
+        ${row('Export a backup', 'Saves everything to a file you keep.', `<button class="btn" data-action="data-export">${icon('download')}<span>Export</span></button>`)}
+        ${row('Import a backup', 'Replaces what is on this device with a backup file.', `<label class="btn">${icon('upload')}<span>Import</span><input type="file" accept="application/json,.json" hidden data-change="data-import"></label>`)}
+        ${row('Erase everything', 'Deletes all your data on this device. This cannot be undone.', `<button class="btn danger" data-action="data-reset">${icon('trash')}<span>Erase</span></button>`)}`)}
+      <p class="foot">Life OS · ${account() ? 'your data is saved to your account' : syncInfo().on ? 'your data is encrypted before it leaves this device' : 'your data never leaves this device'}</p>
+    </div>`;
   },
 
   actions: {
