@@ -132,10 +132,11 @@ export function refreshClips() {
       let health = [];
       try {
         const results = [];
-        for (let base = 0, more = true; more && base < RESULT_PAGES * 50; base += 100) { // two pages at a time
-          const pages = await Promise.all([0, 50].map((o) => call(`results?offset=${base + o}`)));
-          for (const d of pages) results.push(...d.results);
-          more = pages.at(-1).next != null;
+        // One page after another: Post for Me answers with an error when asked for a page past the end.
+        for (let offset = 0, page = 0; offset != null && page < RESULT_PAGES; page++) {
+          const d = await call(`results?offset=${offset}`);
+          results.push(...d.results);
+          offset = d.next;
         }
         health = healthOf(results);
         for (const r of results) {
