@@ -104,26 +104,26 @@ export default {
         <button class="btn primary" data-action="food-new" aria-label="Log food">${icon('plus')}<span>Log food</span></button>
       </div>
       <div class="grid">
-        <section class="card c-8 summary">
-          ${calorieRing(t.kcal, s.calGoal)}
+        <section class="card c-5 m-12 summary compact">
+          ${calorieRing(t.kcal, s.calGoal, 132)}
           <div class="summary-side">
             <div class="kv"><div><span>Eaten</span><b>${num(t.kcal)}</b></div><div><span>Goal</span><b>${num(s.calGoal)}</b></div></div>
             ${macroBars(t)}
           </div>
         </section>
-        ${weightCard('c-4', { height: 150, list: true })}
-        <section class="card c-8">
-          <header class="card-head"><h3>Meals</h3></header>
-          ${meals}
-          ${recent.length ? `<div class="recent"><span class="muted">Quick add</span><div class="chips">${recent
-            .map((x) => `<button class="chip tap" data-action="food-again" data-id="${x.id}">${icon('plus')}${esc(x.name)} · ${num(x.kcal)}</button>`).join('')}</div></div>` : ''}
-        </section>
-        <section class="card c-4">
+        <section class="card c-3">
           <header class="card-head"><h3>Last 7 days</h3><span class="muted">${avg.length ? 'avg ' + num(avg.reduce((a, b) => a + b, 0) / avg.length) : 'no data yet'}</span></header>
           <div class="bars" style="--g:${(s.calGoal / max).toFixed(3)}">
             <i class="goal-line"></i>
             ${days.map((d, i) => `<div class="bar ${d === day ? 'on' : ''}"><i style="height:${(100 * week[i] / max).toFixed(1)}%;${week[i] > s.calGoal ? 'background:var(--rose)' : ''}"></i><span>${weekdayShort(d)[0]}</span></div>`).join('')}
           </div>
+        </section>
+        ${weightCard('c-4 tall', { height: 150, list: true })}
+        <section class="card c-8">
+          <header class="card-head"><h3>Meals</h3></header>
+          ${meals}
+          ${recent.length ? `<div class="recent"><span class="muted">Quick add</span><div class="chips">${recent
+            .map((x) => `<button class="chip tap" data-action="food-again" data-id="${x.id}">${icon('plus')}${esc(x.name)} · ${num(x.kcal)}</button>`).join('')}</div></div>` : ''}
         </section>
       </div>
       ${t.items.length || state.foods.length ? '' : empty('food', 'Start your food log', 'Log what you eat and Life OS tracks calories and macros against your goals.')}`;

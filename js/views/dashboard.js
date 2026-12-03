@@ -4,6 +4,25 @@ import { taskRow } from './tasks.js';
 import { calorieRing, macroBars } from './nutrition.js';
 import { weightCard, weightTile } from './weight.js';
 import { monthMoney, budgetMeter } from './finances.js';
+import { clipsData } from '../clips.js';
+import { summarise, compact } from '../clips-math.js';
+
+/** Clip stats at a glance, once they have been loaded on this device. */
+function clipsBlock() {
+  const data = clipsData();
+  if (!data) return '';
+  const c = summarise(data, { days: 7 });
+  return `<section class="card c-6">
+    <header class="card-head"><h3>Clips, last 7 days</h3><a class="link" href="#/clips">Clip stats${icon('right')}</a></header>
+    <div class="kv four">
+      <div><span>Views</span><b>${compact(c.total.views)}</b></div>
+      <div><span>Clips posted</span><b>${c.total.clips}</b></div>
+      <div><span>Engagement</span><b>${compact(c.total.engagements)}</b></div>
+      <div><span>Channels failing</span><b class="${c.broken.length ? 'bad' : ''}">${c.broken.length} of ${c.accounts.length}</b></div>
+    </div>
+    ${c.broken.length ? `<p class="muted top-gap">Not getting clips: ${c.broken.map((a) => esc(a.username || a.name)).join(', ')}.</p>` : ''}
+  </section>`;
+}
 
 const fmtDate = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
 const fmtTime = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -115,7 +134,7 @@ export default {
           ring({ size: 40, stroke: 5, value: hTotal ? hDone / hTotal : 0, color: 'var(--violet)' }))}
         ${weightTile()}
 
-        <section class="card c-7">
+        <section class="card c-5">
           <header class="card-head"><h3>Today's focus</h3><a class="link" href="#/tasks">All tasks${icon('right')}</a></header>
           ${focusNote ? `<p class="muted note-line">${focusNote}</p>` : ''}
           <div class="list flush">${focus.slice(0, 7).map((t) => taskRow(t)).join('') || empty('tasks', 'A clear day', 'Add what matters most today.',
@@ -123,37 +142,39 @@ export default {
           ${focus.length > 7 ? `<a class="more" href="#/tasks">${focus.length - 7} more</a>` : ''}
         </section>
 
-        <section class="card c-5">
-          <header class="card-head"><h3>Nutrition</h3><a class="link" href="#/nutrition">Details${icon('right')}</a></header>
-          <div class="summary compact">
-            ${calorieRing(food.kcal, s.calGoal, 124)}
-            <div class="summary-side">${macroBars(food)}</div>
-          </div>
-        </section>
-
-        ${weightCard('c-8')}
-
-        <section class="card c-4">
+        <section class="card c-3">
           <header class="card-head"><h3>Habits</h3><a class="link" href="#/habits">${hDone}/${hTotal}${icon('right')}</a></header>
           <div class="pills">${state.habits.map((h) => `<button class="pill ${habitDone(h.id, today) ? 'on' : ''}" style="--hc:${esc(h.color)}" data-key="pill-${h.id}" data-action="habit-toggle" data-id="${h.id}" data-date="${today}" aria-pressed="${habitDone(h.id, today)}">
             <i>${icon('check')}</i><span>${esc(h.name)}</span></button>`).join('') || `<p class="muted pad">No habits yet. <a class="link inline" href="#/habits">Create one</a></p>`}</div>
         </section>
 
-        <section class="card c-4">
-          <header class="card-head"><h3>This week</h3><span class="muted"><b>${weekDone}</b> done</span></header>
+        <section class="card c-4 m-12">
+          <header class="card-head"><h3>Nutrition</h3><a class="link" href="#/nutrition">Details${icon('right')}</a></header>
+          <div class="summary compact">
+            ${calorieRing(food.kcal, s.calGoal, 104)}
+            <div class="summary-side">${macroBars(food)}</div>
+          </div>
+        </section>
+
+        ${weightCard('c-6', { height: 132 })}
+
+        <section class="card c-3">
+          <header class="card-head"><h3>Tasks this week</h3><span class="muted"><b>${weekDone}</b> done</span></header>
           <div class="bars">
             ${days.map((d, i) => `<div class="bar ${d === today ? 'on' : ''}"><i style="height:${(100 * perDay[i] / max).toFixed(1)}%"></i><span>${weekdayShort(d)[0]}</span></div>`).join('')}
           </div>
         </section>
 
-        <section class="card c-4">
+        <section class="card c-3">
           <header class="card-head"><h3>Finances</h3><a class="link" href="#/finances">Open${icon('right')}</a></header>
           <div class="biz-num"><strong>${money(cash.out)}</strong><span class="muted">spent in ${esc(fmtMonthName.format(now))}</span></div>
           ${budgetMeter(cash.out) || '<div class="top-gap"></div>'}
           <div class="kv tight"><div><span>Income</span><b>${money(cash.inc)}</b></div><div><span>${cash.net < 0 ? 'Overspent' : 'Saved'}</span><b class="${cash.net < 0 ? 'bad' : ''}">${money(Math.abs(cash.net))}</b></div></div>
         </section>
 
-        <section class="card c-4 m-12">
+        ${clipsBlock()}
+
+        <section class="card c-6">
           <header class="card-head"><h3>Businesses</h3><a class="link" href="#/business">Open${icon('right')}</a></header>
           <div class="list flush">${biz || `<p class="muted pad">Track income, costs and tasks per business. <a class="link inline" href="#/business">Add one</a></p>`}</div>
         </section>
