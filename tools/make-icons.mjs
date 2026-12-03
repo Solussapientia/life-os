@@ -18,12 +18,12 @@ const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const lerp = (a, b, t) => a + (b - a) * t;
 const mix = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
 
-const INK = hex('#0A100F');
-const INK_HI = hex('#14221F');
-const INK_LO = hex('#050908');
-const MINT_HI = hex('#8AF7E6');
-const MINT_LO = hex('#2CCDB9');
-const MINT = hex('#3DDBC8');
+const INK = hex('#0A0A0A');
+const INK_HI = hex('#1A1A1A');
+const INK_LO = hex('#050505');
+const MINT_HI = hex('#FFFFFF');
+const MINT_LO = hex('#C4C4C4');
+const MINT = hex('#FFFFFF');
 
 const CRC = new Uint32Array(256).map((_, n) => {
   let c = n;
@@ -78,7 +78,7 @@ function draw(w, h, { size, bg }) {
         const u = x / w, v = y / h;
         let c = mix(INK_HI, INK_LO, Math.min(1, u * 0.35 + v * 0.75));
         const g = Math.max(0, 1 - Math.hypot(u - 0.5, v - 0.46) / 0.62);
-        c = mix(c, MINT, g * g * 0.17);
+        c = mix(c, MINT, g * g * 0.05);
         const n = ((x * 12.9898 + y * 78.233) % 1) - 0.5; // light dither against banding
         const i = (y * w + x) * 3;
         buf[i] = c[0] + n; buf[i + 1] = c[1] + n; buf[i + 2] = c[2] + n;

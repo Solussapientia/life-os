@@ -1,11 +1,13 @@
 // Life OS service worker: the app shell is cached so launches are instant and work offline.
 // Bump VERSION whenever files change so installed copies pick up the update.
-const VERSION = 'lifeos-v13';
+const VERSION = 'lifeos-v14';
 const SHELL = [
   './',
   'index.html',
   'manifest.webmanifest',
   'css/app.css',
+  'fonts/fustat.woff2',
+  'fonts/geist-mono.woff2',
   'js/app.js',
   'js/store.js',
   'js/config.js',

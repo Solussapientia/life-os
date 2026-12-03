@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Life OS</title>
 <meta name="description" content="One calm dashboard for your day: tasks, nutrition, habits, notes and your businesses.">
-<meta name="theme-color" content="#0A100F">
+<meta name="theme-color" content="#0A0A0A">
 <meta name="color-scheme" content="dark light">
 <meta name="format-detection" content="telephone=no">
 
@@ -35,10 +35,10 @@
 
 <style>
   /* Critical: paint the brand colour and boot mark before anything else loads. */
-  html, body { margin: 0; background: #0A100F; }
-  #boot { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: #0A100F;
+  html, body { margin: 0; background: #0A0A0A; }
+  #boot { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: #0A0A0A;
     transition: opacity .42s cubic-bezier(.2,.8,.2,1), visibility 0s .42s; }
-  #boot svg { width: 104px; height: 104px; color: #5CE6D4; transition: transform .5s cubic-bezier(.2,.8,.2,1); }
+  #boot svg { width: 104px; height: 104px; color: #EDEDED; transition: transform .5s cubic-bezier(.2,.8,.2,1); }
   #boot.out { opacity: 0; visibility: hidden; pointer-events: none; }
   #boot.out svg { transform: scale(1.18); }
 </style>
@@ -51,6 +51,8 @@
     document.documentElement.dataset.theme = t;
   })();
 </script>
+<link rel="preload" href="fonts/fustat.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/geist-mono.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/app.css">
 <link rel="modulepreload" href="js/store.js">
 <link rel="modulepreload" href="js/ui.js">
@@ -59,7 +61,7 @@
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <symbol id="logo" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round">
+  <symbol id="logo" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
     <path d="M50 17 63.5 36.5 88 50 63.5 63.5 50 83 36.5 63.5 12 50 36.5 36.5Z"/>
     <path d="M50 5v90M12 50h76"/>
   </symbol>
@@ -67,7 +69,7 @@
 
 <div id="boot" aria-hidden="true"><svg><use href="#logo"/></svg></div>
 <div id="app"></div>
-<noscript><p style="color:#E3ECEA;font:16px system-ui;padding:24px">Life OS needs JavaScript to run.</p></noscript>
+<noscript><p style="color:#EDEDED;font:16px system-ui;padding:24px">Life OS needs JavaScript to run.</p></noscript>
 
 <script type="module" src="js/app.js"></script>
 </body>
